@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+python-dotenv
+supabase
+google-genai
+httpx
+beautifulsoup4
+pydantic
+apscheduler

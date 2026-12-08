@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>eBaySync AI</title>
+  <style>
+    * { box-sizing: border-box; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; width: 320px; padding: 16px; background: #f8fafc; color: #0f172a; }
+    .header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .logo { width: 32px; height: 32px; border-radius: 8px; background: linear-gradient(135deg, #4f46e5, #2563eb); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; }
+    .title { font-size: 14px; font-weight: 700; margin: 0; }
+    .subtitle { font-size: 11px; color: #64748b; margin: 0; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+    .label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; margin-bottom: 4px; display: block; }
+    .asin-box { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 700; padding: 8px 10px; border-radius: 8px; background: #f1f5f9; color: #1e293b; }
+    .asin-missing { color: #b91c1c; background: #fef2f2; font-family: inherit; font-weight: 600; font-size: 12px; }
+    input[type="number"] { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; margin-top: 2px; }
+    button { width: 100%; padding: 10px; border: none; border-radius: 10px; background: #4f46e5; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+    button:hover { background: #4338ca; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .status { font-size: 12px; margin-top: 10px; padding: 8px 10px; border-radius: 8px; display: none; }
+    .status.ok { display: block; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .status.err { display: block; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="logo">E</div>
+    <div>
+      <p class="title">eBaySync AI</p>
+      <p class="subtitle">1-Click Amazon Importer</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <span class="label">Detected Amazon ASIN</span>
+    <div id="asin-display" class="asin-box">Scanning active tab...</div>
+  </div>
+
+  <div class="card">
+    <label for="margin-input" class="label">Target Profit Margin %</label>
+    <input id="margin-input" type="number" min="0" max="500" step="0.5" value="20" />
+  </div>
+
+  <button id="import-btn" type="button" disabled>Import &amp; AI Optimize</button>
+  <div id="status-msg" class="status"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

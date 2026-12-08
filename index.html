@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>eBaySync AI — Amazon to eBay Dropshipping Automation</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+  <!-- Top Navigation -->
+  <header class="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur">
+    <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
+      <div class="flex items-center gap-3">
+        <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-blue-600 text-white shadow-sm">
+          <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">eBaySync AI</h1>
+          <p class="text-xs text-slate-500">Amazon to eBay Dropshipping Automation</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <span
+          id="repricer-status-badge"
+          class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700"
+        >
+          <span id="repricer-status-dot" class="h-2 w-2 animate-pulse rounded-full bg-emerald-500"></span>
+          <span>24/7 Auto-Repricer Status: <strong id="repricer-status-text">Active (15m)</strong></span>
+        </span>
+        <button
+          id="run-repricer-btn"
+          type="button"
+          onclick="runRepricerNow()"
+          class="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <svg id="run-repricer-spinner" class="hidden h-3.5 w-3.5 animate-spin text-white" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+          </svg>
+          <span id="run-repricer-label">Run Repricer Now</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+    <!-- Alert Banner (hidden by default) -->
+    <div id="error-banner" class="hidden rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-start gap-2.5">
+          <svg class="mt-0.5 h-5 w-5 shrink-0 text-rose-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z" />
+          </svg>
+          <div>
+            <p class="font-semibold">Action Required</p>
+            <p id="error-banner-text" class="mt-0.5 text-rose-700"></p>
+          </div>
+        </div>
+        <button onclick="hideError()" class="rounded-lg p-1 text-rose-500 hover:bg-rose-100" aria-label="Dismiss">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- 1) Top Stats Bar -->
+    <section class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="flex items-center justify-between">
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Tracked Products</p>
+          <span class="rounded-lg bg-indigo-50 p-2 text-indigo-600">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+            </svg>
+          </span>
+        </div>
+        <p id="stat-total" class="mt-2 text-3xl font-bold tracking-tight text-slate-900">0</p>
+        <p class="mt-1 text-xs text-slate-500">Synced with Supabase</p>
+      </div>
+
+      <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="flex items-center justify-between">
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">In-Stock Items</p>
+          <span class="rounded-lg bg-emerald-50 p-2 text-emerald-600">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          </span>
+        </div>
+        <p id="stat-instock" class="mt-2 text-3xl font-bold tracking-tight text-emerald-600">0</p>
+        <p class="mt-1 text-xs text-slate-500">Ready for eBay fulfillment</p>
+      </div>
+
+      <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="flex items-center justify-between">
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Average Estimated Profit</p>
+          <span class="rounded-lg bg-blue-50 p-2 text-blue-600">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </span>
+        </div>
+        <p id="stat-avg-profit" class="mt-2 text-3xl font-bold tracking-tight text-slate-900">$0.00</p>
+        <p class="mt-1 text-xs text-slate-500">Net after 13.25% eBay fees</p>
+      </div>
+    </section>
+
+    <!-- 2) Import from Amazon Card -->
+    <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div class="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-slate-900">Import from Amazon</h2>
+          <p class="text-sm text-slate-500">Paste any Amazon URL or 10-character ASIN to scrape, AI-optimize for eBay SEO, and save.</p>
+        </div>
+      </div>
+
+      <form id="import-form" class="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-end">
+        <div class="md:col-span-6">
+          <label for="amazon-input" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+            Amazon Product URL or ASIN
+          </label>
+          <input
+            id="amazon-input"
+            type="text"
+            required
+            placeholder="https://www.amazon.com/dp/B08N5WRWNW or B08N5WRWNW"
+            class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 shadow-sm transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+          />
+        </div>
+
+        <div class="md:col-span-3">
+          <label for="margin-input" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+            Target Profit Margin %
+          </label>
+          <div class="relative">
+            <input
+              id="margin-input"
+              type="number"
+              min="0"
+              max="500"
+              step="0.5"
+              value="20"
+              required
+              class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 pr-9 text-sm text-slate-900 shadow-sm transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            />
+            <span class="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-sm font-medium text-slate-400">%</span>
+          </div>
+        </div>
+
+        <div class="md:col-span-3">
+          <button
+            id="import-btn"
+            type="submit"
+            class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <svg id="import-spinner" class="hidden h-4 w-4 animate-spin text-white" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+            </svg>
+            <span id="import-btn-label">Import &amp; AI Optimize</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- 3) Live Tracked Inventory & Repricer -->
+    <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div class="flex flex-col gap-3 border-b border-slate-200 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-slate-900">Tracked Inventory &amp; Repricer</h2>
+          <p class="text-xs text-slate-500">Live catalog synced from Supabase with one-click Amazon price &amp; stock re-checks</p>
+        </div>
+        <button
+          id="refresh-btn"
+          type="button"
+          onclick="loadProducts()"
+          class="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 sm:self-auto"
+        >
+          <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          Refresh
+        </button>
+      </div>
+
+      <!-- Loading State -->
+      <div id="inventory-loading" class="flex items-center justify-center gap-2 py-14 text-sm text-slate-500">
+        <svg class="h-5 w-5 animate-spin text-indigo-600" fill="none" viewBox="0 0 24 24">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+        </svg>
+        Loading tracked products...
+      </div>
+
+      <!-- Empty State -->
+      <div id="inventory-empty" class="hidden px-6 py-14 text-center">
+        <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+          <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+          </svg>
+        </div>
+        <h3 class="mt-3 text-sm font-semibold text-slate-900">No tracked products yet</h3>
+        <p class="mt-1 text-xs text-slate-500">Import your first Amazon ASIN or URL above to generate an AI-optimized eBay listing.</p>
+      </div>
+
+      <!-- Desktop Table -->
+      <div id="inventory-table-wrap" class="hidden overflow-x-auto lg:block">
+        <table class="w-full border-collapse text-left text-sm">
+          <thead>
+            <tr class="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <th class="px-6 py-3.5">Product</th>
+              <th class="px-4 py-3.5">ASIN</th>
+              <th class="px-4 py-3.5">AI-Optimized eBay Title</th>
+              <th class="px-4 py-3.5 text-right">Amazon vs. eBay</th>
+              <th class="px-4 py-3.5 text-right">Est. Profit</th>
+              <th class="px-4 py-3.5 text-center">Stock</th>
+              <th class="px-6 py-3.5 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="inventory-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+
+      <!-- Mobile / Tablet Cards -->
+      <div id="inventory-cards" class="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:hidden"></div>
+    </section>
+
+    <!-- 4) eBay Orders & Auto-Fulfillment -->
+    <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div class="flex flex-col gap-3 border-b border-slate-200 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-slate-900">eBay Orders &amp; Auto-Fulfillment</h2>
+          <p class="text-xs text-slate-500">Track buyer orders, copy shipping addresses for Amazon checkout, and sync tracking numbers</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            id="simulate-order-btn"
+            type="button"
+            onclick="simulateOrder()"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <span id="simulate-order-label">+ Simulate eBay Order</span>
+          </button>
+          <button
+            type="button"
+            onclick="loadOrders()"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
+          >
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      <div id="orders-loading" class="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">
+        Loading eBay orders...
+      </div>
+
+      <div id="orders-empty" class="hidden px-6 py-10 text-center text-xs text-slate-500">
+        No eBay orders yet. Publish a product and click <span class="font-semibold text-slate-700">+ Simulate eBay Order</span> to test fulfillment.
+      </div>
+
+      <div id="orders-table-wrap" class="hidden overflow-x-auto">
+        <table class="w-full border-collapse text-left text-xs sm:text-sm">
+          <thead>
+            <tr class="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <th class="px-6 py-3">Order &amp; Item</th>
+              <th class="px-4 py-3">Buyer &amp; Shipping Address</th>
+              <th class="px-4 py-3 text-right">Sale vs. Cost</th>
+              <th class="px-4 py-3 text-right">Net Profit</th>
+              <th class="px-4 py-3 text-center">Status</th>
+              <th class="px-6 py-3 text-right">Fulfillment</th>
+            </tr>
+          </thead>
+          <tbody id="orders-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 5) Live Repricer Activity Logs -->
+    <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div class="flex flex-col gap-3 border-b border-slate-200 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-slate-900">Live Repricer Activity Logs</h2>
+          <p class="text-xs text-slate-500">Latest 20 automated &amp; manual price/stock audit checks from Supabase</p>
+        </div>
+        <button
+          type="button"
+          onclick="loadRepricerLogs()"
+          class="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 sm:self-auto"
+        >
+          <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          Refresh Logs
+        </button>
+      </div>
+
+      <div id="logs-loading" class="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">
+        Loading repricer activity logs...
+      </div>
+
+      <div id="logs-empty" class="hidden px-6 py-10 text-center text-xs text-slate-500">
+        No repricer activity logs yet. Click <span class="font-semibold text-slate-700">Run Repricer Now</span> or wait for the 15-minute scheduler.
+      </div>
+
+      <div id="logs-table-wrap" class="hidden overflow-x-auto">
+        <table class="w-full border-collapse text-left text-xs sm:text-sm">
+          <thead>
+            <tr class="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <th class="px-6 py-3">Checked At</th>
+              <th class="px-4 py-3">ASIN</th>
+              <th class="px-4 py-3 text-right">Amazon Price</th>
+              <th class="px-4 py-3 text-right">eBay Price</th>
+              <th class="px-4 py-3 text-center">Stock</th>
+              <th class="px-6 py-3">Note</th>
+            </tr>
+          </thead>
+          <tbody id="logs-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Notification -->
+  <div
+    id="toast"
+    class="pointer-events-none fixed bottom-5 right-5 z-50 translate-y-3 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-medium text-white opacity-0 shadow-lg transition-all duration-200"
+  ></div>
+
+  <script>
+    let trackedProducts = [];
+    let repricerLogs = [];
+    let ebayOrders = [];
+    const busyAsins = new Set();
+    const busyOrders = new Set();
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function formatMoney(value) {
+      const num = Number(value);
+      return Number.isFinite(num) ? `$${num.toFixed(2)}` : "$0.00";
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      toast.textContent = message;
+      toast.classList.remove("opacity-0", "translate-y-3");
+      toast.classList.add("opacity-100", "translate-y-0");
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => {
+        toast.classList.add("opacity-0", "translate-y-3");
+        toast.classList.remove("opacity-100", "translate-y-0");
+      }, 2400);
+    }
+
+    function showError(message) {
+      document.getElementById("error-banner-text").textContent = message;
+      document.getElementById("error-banner").classList.remove("hidden");
+    }
+
+    function hideError() {
+      document.getElementById("error-banner").classList.add("hidden");
+    }
+
+    function setImportLoading(isLoading) {
+      const btn = document.getElementById("import-btn");
+      const spinner = document.getElementById("import-spinner");
+      const label = document.getElementById("import-btn-label");
+      btn.disabled = isLoading;
+      spinner.classList.toggle("hidden", !isLoading);
+      label.textContent = isLoading ? "Optimizing..." : "Import & AI Optimize";
+    }
+
+    async function copyTitle(asin, buttonEl) {
+      const item = trackedProducts.find((p) => p.asin === asin);
+      if (!item) return;
+      try {
+        await navigator.clipboard.writeText(item.ebay_title || "");
+        const prev = buttonEl.innerHTML;
+        buttonEl.textContent = "Copied!";
+        buttonEl.classList.add("border-emerald-300", "bg-emerald-50", "text-emerald-700");
+        showToast(`Copied eBay title for ${asin}`);
+        setTimeout(() => {
+          buttonEl.innerHTML = prev;
+          buttonEl.classList.remove("border-emerald-300", "bg-emerald-50", "text-emerald-700");
+        }, 1500);
+      } catch {
+        showToast("Clipboard permission denied");
+      }
+    }
+
+        async function copyDescription(asin, buttonEl) {
+      const item = trackedProducts.find((p) => p.asin === asin);
+      if (!item) return;
+      try {
+        const cleanText = (item.html_description || "")
+          .replace(/<\/h[1-6]>/gi, "\n\n")
+          .replace(/<\/p>/gi, "\n\n")
+          .replace(/<li[^>]*>/gi, "• ")
+          .replace(/<\/li>/gi, "\n")
+          .replace(/<br\s*\/?>/gi, "\n")
+          .replace(/<[^>]+>/g, "")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim();
+        await navigator.clipboard.writeText(cleanText);
+        const prev = buttonEl.innerHTML;
+        buttonEl.textContent = "Copied!";
+        buttonEl.classList.add("border-emerald-300", "bg-emerald-50", "text-emerald-700");
+        showToast(`Copied clean description for ${asin}`);
+        setTimeout(() => {
+          buttonEl.innerHTML = prev;
+          buttonEl.classList.remove("border-emerald-300", "bg-emerald-50", "text-emerald-700");
+        }, 1500);
+      } catch {
+        showToast("Clipboard permission denied");
+      }
+    }
+
+
+    function updateStats(products) {
+      const total = products.length;
+      const inStock = products.filter((p) => Boolean(p.in_stock)).length;
+      const avgProfit =
+        total > 0
+          ? products.reduce((sum, p) => sum + (Number(p.estimated_profit) || 0), 0) / total
+          : 0;
+
+      document.getElementById("stat-total").textContent = String(total);
+      document.getElementById("stat-instock").textContent = String(inStock);
+      document.getElementById("stat-avg-profit").textContent = formatMoney(avgProfit);
+    }
+
+    function stockBadgeHtml(inStock, isMock) {
+      const stockPill = inStock
+        ? '<span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20"><span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>In Stock</span>'
+        : '<span class="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 ring-1 ring-inset ring-rose-600/20"><span class="h-1.5 w-1.5 rounded-full bg-rose-500"></span>Out of Stock</span>';
+      const mockPill = isMock
+        ? '<span class="ml-1 inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20">Fallback</span>'
+        : "";
+      return stockPill + mockPill;
+    }
+
+    function renderInventory() {
+      const loadingEl = document.getElementById("inventory-loading");
+      const emptyEl = document.getElementById("inventory-empty");
+      const tableWrap = document.getElementById("inventory-table-wrap");
+      const tbody = document.getElementById("inventory-tbody");
+      const cards = document.getElementById("inventory-cards");
+
+      loadingEl.classList.add("hidden");
+      updateStats(trackedProducts);
+
+      if (trackedProducts.length === 0) {
+        emptyEl.classList.remove("hidden");
+        tableWrap.classList.add("hidden");
+        tableWrap.classList.remove("lg:block");
+        cards.classList.add("hidden");
+        tbody.innerHTML = "";
+        cards.innerHTML = "";
+        return;
+      }
+
+      emptyEl.classList.add("hidden");
+      tableWrap.classList.add("lg:block");
+      cards.classList.remove("hidden");
+
+      tbody.innerHTML = trackedProducts
+        .map((item) => {
+          const asin = escapeHtml(item.asin);
+          const title = escapeHtml(item.ebay_title || item.amazon_title || "");
+          const img = escapeHtml(item.image_url || "");
+          const profit = Number(item.estimated_profit) || 0;
+          const margin = Number(item.profit_margin_percent ?? 20);
+          const isBusy = busyAsins.has(item.asin);
+
+          return `
+            <tr class="transition hover:bg-slate-50/80">
+              <td class="px-6 py-4">
+                <div class="h-14 w-14 overflow-hidden rounded-xl border border-slate-200 bg-white p-1">
+                  <img
+                    src="${img}"
+                    alt="${title}"
+                    onerror="this.src='https://placehold.co/100x100/f1f5f9/64748b?text=Item'"
+                    class="h-full w-full object-contain"
+                  />
+                </div>
+                <a
+                href="${img}"
+                target="_blank"
+                rel="noreferrer"
+                download="${asin}.jpg"
+                class="mt-1.5 inline-block w-full rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-center text-[10px] font-semibold text-slate-600 hover:bg-indigo-50 hover:text-indigo-600"
+                >
+                HD Photo
+                </a>
+              </td>
+              <td class="px-4 py-4">
+                <a
+                  href="https://www.amazon.com/dp/${asin}"
+                  target="_blank"
+                  rel="noreferrer"
+                  class="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                >
+                  ${asin}
+                </a>
+              </td>
+              <td class="max-w-md px-4 py-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <p class="font-medium text-slate-900 leading-snug">${title}</p>
+                    <p class="mt-1 text-[11px] text-slate-400">${(item.ebay_title || "").length}/80 chars</p>
+                  </div>
+                    <div class="flex shrink-0 flex-col gap-1.5">
+                    <button
+                      type="button"
+                      onclick="copyTitle('${asin}', this)"
+                      class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-sm transition hover:bg-slate-50"
+                    >
+                      Copy Title
+                    </button>
+                    <button
+                      type="button"
+                      onclick="copyDescription('${asin}', this)"
+                      class="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 shadow-sm transition hover:bg-indigo-100"
+                    >
+                      Copy Desc
+                    </button>
+                  </div>
+
+                </div>
+              </td>
+              <td class="px-4 py-4 text-right whitespace-nowrap">
+                <div class="text-xs text-slate-500">AMZ: <span class="font-medium text-slate-700">${formatMoney(item.amazon_price)}</span></div>
+                <div class="text-sm font-semibold text-indigo-600">eBay: ${formatMoney(item.ebay_price)}</div>
+                <div class="text-[11px] text-slate-400">${margin}% margin</div>
+              </td>
+              <td class="px-4 py-4 text-right whitespace-nowrap">
+                <span class="text-sm font-bold ${profit > 0 ? "text-emerald-600" : "text-rose-600"}">
+                  +${formatMoney(profit)}
+                </span>
+              </td>
+              <td class="px-4 py-4 text-center whitespace-nowrap">
+                <div class="flex flex-col items-center gap-1.5">
+                  <div>${stockBadgeHtml(item.in_stock, item.is_mock)}</div>
+                  ${
+                    item.is_published
+                      ? `<span class="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-600/20">Live on eBay · ${escapeHtml(item.ebay_item_id || "")}</span>`
+                      : ""
+                  }
+                </div>
+              </td>
+              <td class="px-6 py-4 text-right whitespace-nowrap">
+                <div class="inline-flex items-center gap-2">
+                  ${
+                    item.is_published
+                      ? ""
+                      : `<button
+                          type="button"
+                          ${isBusy ? "disabled" : ""}
+                          onclick="publishProduct('${asin}')"
+                          class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+                        >
+                          ${isBusy ? "Working..." : "Publish to eBay"}
+                        </button>`
+                  }
+                  <button
+                    type="button"
+                    ${isBusy ? "disabled" : ""}
+                    onclick="recheckProduct('${asin}')"
+                    class="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+                  >
+                    ${isBusy ? "Checking..." : "Re-Check Price"}
+                  </button>
+                  <button
+                    type="button"
+                    ${isBusy ? "disabled" : ""}
+                    onclick="deleteProduct('${asin}')"
+                    class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      cards.innerHTML = trackedProducts
+        .map((item) => {
+          const asin = escapeHtml(item.asin);
+          const title = escapeHtml(item.ebay_title || item.amazon_title || "");
+          const img = escapeHtml(item.image_url || "");
+          const profit = Number(item.estimated_profit) || 0;
+          const isBusy = busyAsins.has(item.asin);
+
+          return `
+            <div class="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div>
+                <div class="flex items-start gap-3">
+                  <img
+                    src="${img}"
+                    alt="${title}"
+                    onerror="this.src='https://placehold.co/100x100/f1f5f9/64748b?text=Item'"
+                    class="h-16 w-16 shrink-0 rounded-xl border border-slate-200 object-contain p-1"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center justify-between gap-1.5">
+                      <span class="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700">${asin}</span>
+                      <div>${stockBadgeHtml(item.in_stock, item.is_mock)}</div>
+                    </div>
+                    <p class="mt-2 text-sm font-medium text-slate-900 leading-snug">${title}</p>
+                  </div>
+                </div>
+
+                <div class="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-center">
+                  <div>
+                    <p class="text-[11px] text-slate-500">Amazon</p>
+                    <p class="text-sm font-semibold text-slate-800">${formatMoney(item.amazon_price)}</p>
+                  </div>
+                  <div>
+                    <p class="text-[11px] text-slate-500">eBay</p>
+                    <p class="text-sm font-semibold text-indigo-600">${formatMoney(item.ebay_price)}</p>
+                  </div>
+                  <div>
+                    <p class="text-[11px] text-slate-500">Est. Profit</p>
+                    <p class="text-sm font-bold ${profit > 0 ? "text-emerald-600" : "text-rose-600"}">+${formatMoney(profit)}</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mt-4 flex flex-wrap items-center gap-2">
+                ${
+                  item.is_published
+                    ? `<span class="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-600/20">Live on eBay · ${escapeHtml(item.ebay_item_id || "")}</span>`
+                    : `<button
+                        type="button"
+                        ${isBusy ? "disabled" : ""}
+                        onclick="publishProduct('${asin}')"
+                        class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                      >
+                        Publish to eBay
+                      </button>`
+                }
+                <button
+                  type="button"
+                  onclick="copyTitle('${asin}', this)"
+                  class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Copy Title
+                </button>
+                <button
+                  type="button"
+                  ${isBusy ? "disabled" : ""}
+                  onclick="recheckProduct('${asin}')"
+                  class="flex-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                >
+                  ${isBusy ? "Checking..." : "Re-Check Price"}
+                </button>
+                <button
+                  type="button"
+                  ${isBusy ? "disabled" : ""}
+                  onclick="deleteProduct('${asin}')"
+                  class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    async function loadProducts() {
+      hideError();
+      try {
+        const res = await fetch("/products");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to load inventory.");
+        trackedProducts = data.products || [];
+        renderInventory();
+      } catch (err) {
+        document.getElementById("inventory-loading").classList.add("hidden");
+        showError(err.message);
+        renderInventory();
+      }
+    }
+
+    async function handleImport(event) {
+      event.preventDefault();
+      hideError();
+      const amazonInput = document.getElementById("amazon-input").value.trim();
+      const margin = Number(document.getElementById("margin-input").value);
+
+      if (!amazonInput) return;
+
+      setImportLoading(true);
+      try {
+        const res = await fetch("/products/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            amazon_input: amazonInput,
+            profit_margin_percent: Number.isFinite(margin) ? margin : 20,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to import product.");
+
+        document.getElementById("amazon-input").value = "";
+        showToast(`Imported & AI-optimized ${data.product.asin}`);
+        await loadProducts();
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        setImportLoading(false);
+      }
+    }
+
+    async function recheckProduct(asin) {
+      hideError();
+      busyAsins.add(asin);
+      renderInventory();
+      try {
+        const res = await fetch(`/products/${encodeURIComponent(asin)}/recheck`, {
+          method: "POST",
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `Failed to re-check ${asin}.`);
+
+        const idx = trackedProducts.findIndex((p) => p.asin === asin);
+        if (idx !== -1) trackedProducts[idx] = data.product;
+        showToast(`Updated price & stock for ${asin}`);
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        busyAsins.delete(asin);
+        renderInventory();
+      }
+    }
+
+    async function deleteProduct(asin) {
+      hideError();
+      busyAsins.add(asin);
+      renderInventory();
+      try {
+        const res = await fetch(`/products/${encodeURIComponent(asin)}`, {
+          method: "DELETE",
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `Failed to delete ${asin}.`);
+
+        trackedProducts = trackedProducts.filter((p) => p.asin !== asin);
+        showToast(`Removed ${asin} from inventory`);
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        busyAsins.delete(asin);
+        renderInventory();
+      }
+    }
+
+    document.getElementById("import-form").addEventListener("submit", handleImport);
+
+    function formatTimestamp(isoString) {
+      if (!isoString) return "—";
+      const d = new Date(isoString);
+      return Number.isNaN(d.getTime()) ? escapeHtml(isoString) : d.toLocaleString();
+    }
+
+    function updateRepricerStatusBadge(schedulerRunning, intervalMinutes) {
+      const badge = document.getElementById("repricer-status-badge");
+      const dot = document.getElementById("repricer-status-dot");
+      const text = document.getElementById("repricer-status-text");
+      if (!badge || !dot || !text) return;
+
+      if (schedulerRunning) {
+        badge.className = "inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700";
+        dot.className = "h-2 w-2 animate-pulse rounded-full bg-emerald-500";
+        text.textContent = `Active (${intervalMinutes || 15}m)`;
+      } else {
+        badge.className = "inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700";
+        dot.className = "h-2 w-2 rounded-full bg-amber-500";
+        text.textContent = "Paused";
+      }
+    }
+
+    function renderRepricerLogs() {
+      const loadingEl = document.getElementById("logs-loading");
+      const emptyEl = document.getElementById("logs-empty");
+      const tableWrap = document.getElementById("logs-table-wrap");
+      const tbody = document.getElementById("logs-tbody");
+
+      loadingEl.classList.add("hidden");
+
+      if (repricerLogs.length === 0) {
+        emptyEl.classList.remove("hidden");
+        tableWrap.classList.add("hidden");
+        tbody.innerHTML = "";
+        return;
+      }
+
+      emptyEl.classList.add("hidden");
+      tableWrap.classList.remove("hidden");
+
+      tbody.innerHTML = repricerLogs
+        .map((log) => {
+          const asin = escapeHtml(log.asin);
+          const oldAmz = formatMoney(log.old_amazon_price);
+          const newAmz = formatMoney(log.new_amazon_price);
+          const oldEbay = formatMoney(log.old_ebay_price);
+          const newEbay = formatMoney(log.new_ebay_price);
+          const amzChanged = Number(log.old_amazon_price) !== Number(log.new_amazon_price);
+          const ebayChanged = Number(log.old_ebay_price) !== Number(log.new_ebay_price);
+
+          return `
+            <tr class="hover:bg-slate-50/80">
+              <td class="px-6 py-3 whitespace-nowrap text-xs text-slate-500">${formatTimestamp(log.checked_at)}</td>
+              <td class="px-4 py-3 whitespace-nowrap">
+                <span class="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700">${asin}</span>
+              </td>
+              <td class="px-4 py-3 text-right whitespace-nowrap">
+                <span class="text-slate-400">${oldAmz}</span>
+                <span class="mx-1 text-slate-400">&rarr;</span>
+                <span class="${amzChanged ? "font-semibold text-amber-600" : "font-medium text-slate-700"}">${newAmz}</span>
+              </td>
+              <td class="px-4 py-3 text-right whitespace-nowrap">
+                <span class="text-slate-400">${oldEbay}</span>
+                <span class="mx-1 text-slate-400">&rarr;</span>
+                <span class="${ebayChanged ? "font-semibold text-indigo-600" : "font-medium text-slate-700"}">${newEbay}</span>
+              </td>
+              <td class="px-4 py-3 text-center whitespace-nowrap">
+                ${stockBadgeHtml(log.in_stock, false)}
+              </td>
+              <td class="px-6 py-3 text-xs text-slate-600">${escapeHtml(log.note || "Checked")}</td>
+            </tr>
+          `;
+        })
+        .join("");
+    }
+
+    async function loadRepricerLogs() {
+      try {
+        const res = await fetch("/repricer/logs");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to load repricer logs.");
+        repricerLogs = data.logs || [];
+        updateRepricerStatusBadge(data.scheduler_running, data.interval_minutes);
+        renderRepricerLogs();
+      } catch (err) {
+        document.getElementById("logs-loading").classList.add("hidden");
+        showError(err.message);
+        renderRepricerLogs();
+      }
+    }
+
+    async function runRepricerNow() {
+      hideError();
+      const btn = document.getElementById("run-repricer-btn");
+      const spinner = document.getElementById("run-repricer-spinner");
+      const label = document.getElementById("run-repricer-label");
+      btn.disabled = true;
+      spinner.classList.remove("hidden");
+      label.textContent = "Running...";
+
+      try {
+        const res = await fetch("/repricer/run-now", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to run repricer.");
+
+        updateRepricerStatusBadge(data.scheduler_running, data.interval_minutes);
+        showToast(`Repricer checked ${data.checked} item(s), ${data.updated} updated`);
+        await Promise.all([loadProducts(), loadRepricerLogs()]);
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        btn.disabled = false;
+        spinner.classList.add("hidden");
+        label.textContent = "Run Repricer Now";
+      }
+    }
+
+    async function publishProduct(asin) {
+      hideError();
+      busyAsins.add(asin);
+      renderInventory();
+      try {
+        const res = await fetch(`/products/${encodeURIComponent(asin)}/publish`, {
+          method: "POST",
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `Failed to publish ${asin}.`);
+
+        const idx = trackedProducts.findIndex((p) => p.asin === asin);
+        if (idx !== -1) trackedProducts[idx] = data.product;
+        showToast(`Published ${asin} to eBay (${data.product.ebay_item_id})`);
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        busyAsins.delete(asin);
+        renderInventory();
+      }
+    }
+
+    async function copyAddress(orderId, buttonEl) {
+      const order = ebayOrders.find((o) => String(o.id) === String(orderId));
+      if (!order) return;
+      const text = `${order.buyer_name}\n${order.shipping_address}`;
+      try {
+        await navigator.clipboard.writeText(text);
+        const prev = buttonEl.textContent;
+        buttonEl.textContent = "Copied!";
+        buttonEl.classList.add("border-emerald-300", "bg-emerald-50", "text-emerald-700");
+        showToast(`Copied shipping address for ${order.order_number}`);
+        setTimeout(() => {
+          buttonEl.textContent = prev;
+          buttonEl.classList.remove("border-emerald-300", "bg-emerald-50", "text-emerald-700");
+        }, 1500);
+      } catch {
+        showToast("Clipboard permission denied");
+      }
+    }
+
+    function renderOrders() {
+      const loadingEl = document.getElementById("orders-loading");
+      const emptyEl = document.getElementById("orders-empty");
+      const tableWrap = document.getElementById("orders-table-wrap");
+      const tbody = document.getElementById("orders-tbody");
+
+      loadingEl.classList.add("hidden");
+
+      if (ebayOrders.length === 0) {
+        emptyEl.classList.remove("hidden");
+        tableWrap.classList.add("hidden");
+        tbody.innerHTML = "";
+        return;
+      }
+
+      emptyEl.classList.add("hidden");
+      tableWrap.classList.remove("hidden");
+
+      tbody.innerHTML = ebayOrders
+        .map((order) => {
+          const orderId = escapeHtml(order.id);
+          const isShipped = order.status === "Shipped & Synced";
+          const isBusy = busyOrders.has(String(order.id));
+          const profit = Number(order.net_profit) || 0;
+
+          return `
+            <tr class="hover:bg-slate-50/80">
+              <td class="px-6 py-4">
+                <div class="flex items-center gap-2">
+                  <span class="font-mono text-xs font-semibold text-slate-800">${escapeHtml(order.order_number)}</span>
+                  <span class="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-600">${escapeHtml(order.asin)}</span>
+                </div>
+                <p class="mt-1 max-w-xs truncate text-xs text-slate-600">${escapeHtml(order.product_title)}</p>
+              </td>
+              <td class="px-4 py-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <p class="text-xs font-semibold text-slate-900">${escapeHtml(order.buyer_name)}</p>
+                    <p class="mt-0.5 max-w-xs text-xs text-slate-500">${escapeHtml(order.shipping_address)}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onclick="copyAddress('${orderId}', this)"
+                    class="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 shadow-sm hover:bg-slate-50"
+                  >
+                    Copy Address
+                  </button>
+                </div>
+              </td>
+              <td class="px-4 py-4 text-right whitespace-nowrap">
+                <div class="text-xs font-semibold text-indigo-600">Sale: ${formatMoney(order.sale_price)}</div>
+                <div class="text-[11px] text-slate-500">AMZ Cost: ${formatMoney(order.amazon_cost)}</div>
+              </td>
+              <td class="px-4 py-4 text-right whitespace-nowrap">
+                <span class="text-sm font-bold ${profit > 0 ? "text-emerald-600" : "text-rose-600"}">
+                  +${formatMoney(profit)}
+                </span>
+              </td>
+              <td class="px-4 py-4 text-center whitespace-nowrap">
+                ${
+                  isShipped
+                    ? `<div class="flex flex-col items-center gap-1">
+                        <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">Shipped &amp; Synced</span>
+                        <span class="font-mono text-[11px] text-slate-500">${escapeHtml(order.tracking_number || "")}</span>
+                      </div>`
+                    : `<span class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20">Pending Fulfillment</span>`
+                }
+              </td>
+              <td class="px-6 py-4 text-right whitespace-nowrap">
+                ${
+                  isShipped
+                    ? `<span class="text-xs font-medium text-slate-400">Completed</span>`
+                    : `<button
+                        type="button"
+                        ${isBusy ? "disabled" : ""}
+                        onclick="fulfillOrder('${orderId}')"
+                        class="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50"
+                      >
+                        ${isBusy ? "Fulfilling..." : "1-Click Auto-Fulfill & Sync Tracking"}
+                      </button>`
+                }
+              </td>
+            </tr>
+          `;
+        })
+        .join("");
+    }
+
+    async function loadOrders() {
+      try {
+        const res = await fetch("/orders");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to load orders.");
+        ebayOrders = data.orders || [];
+        renderOrders();
+      } catch (err) {
+        document.getElementById("orders-loading").classList.add("hidden");
+        showError(err.message);
+        renderOrders();
+      }
+    }
+
+    async function simulateOrder() {
+      hideError();
+      const btn = document.getElementById("simulate-order-btn");
+      const label = document.getElementById("simulate-order-label");
+      btn.disabled = true;
+      label.textContent = "Simulating...";
+      try {
+        const res = await fetch("/orders/simulate", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to simulate order.");
+        showToast(`Simulated order ${data.order.order_number}`);
+        await loadOrders();
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        btn.disabled = false;
+        label.textContent = "+ Simulate eBay Order";
+      }
+    }
+
+    async function fulfillOrder(orderId) {
+      hideError();
+      busyOrders.add(String(orderId));
+      renderOrders();
+      try {
+        const res = await fetch(`/orders/${encodeURIComponent(orderId)}/fulfill`, {
+          method: "POST",
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to fulfill order.");
+        const idx = ebayOrders.findIndex((o) => String(o.id) === String(orderId));
+        if (idx !== -1) ebayOrders[idx] = data.order;
+        showToast(`Order fulfilled · Tracking ${data.order.tracking_number}`);
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        busyOrders.delete(String(orderId));
+        renderOrders();
+      }
+    }
+    loadProducts();
+    loadOrders();
+    loadRepricerLogs();
+  </script>
+
+  <!-- Password Login Gate -->
+  <div id="login-gate" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/85 backdrop-blur-sm p-4">
+    <div class="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+      <div class="flex items-center gap-2.5">
+        <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white font-bold">⚡</div>
+        <div>
+          <h2 class="text-base font-bold text-slate-900">eBaySync AI</h2>
+          <p class="text-xs text-slate-500">Private Seller Workspace</p>
+        </div>
+      </div>
+      <form id="login-form" class="mt-5 space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700">Enter Workspace Password</label>
+          <input
+            id="login-password"
+            type="password"
+            required
+            placeholder="••••••••"
+            class="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+          />
+        </div>
+        <p id="login-error" class="hidden text-xs font-medium text-rose-600"></p>
+        <button
+          type="submit"
+          class="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
+        >
+          Unlock Dashboard
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const gate = document.getElementById("login-gate");
+      const form = document.getElementById("login-form");
+      const input = document.getElementById("login-password");
+      const errEl = document.getElementById("login-error");
+
+      if (sessionStorage.getItem("ebaysync_auth") === "true") {
+        gate.classList.add("hidden");
+      }
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        errEl.classList.add("hidden");
+        try {
+          const res = await fetch("/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: input.value }),
+          });
+          if (!res.ok) throw new Error("Incorrect password");
+          sessionStorage.setItem("ebaysync_auth", "true");
+          gate.classList.add("hidden");
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.classList.remove("hidden");
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
+
