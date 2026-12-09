@@ -1,5 +1,4 @@
-const API_URL = "http://localhost:8000/products/import";
-
+const API_URL = "https://" + "ebay-sync-ai" + ".vercel.app/products/import";
 const asinDisplay = document.getElementById("asin-display");
 const marginInput = document.getElementById("margin-input");
 const importBtn = document.getElementById("import-btn");

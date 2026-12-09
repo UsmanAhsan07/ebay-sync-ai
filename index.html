@@ -1090,19 +1090,19 @@
     loadRepricerLogs();
   </script>
 
-  <!-- Password Login Gate -->
+  <!-- Password Login Gate + Safe Recruiter Demo Mode -->
   <div id="login-gate" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/85 backdrop-blur-sm p-4">
     <div class="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
       <div class="flex items-center gap-2.5">
         <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white font-bold">⚡</div>
         <div>
           <h2 class="text-base font-bold text-slate-900">eBaySync AI</h2>
-          <p class="text-xs text-slate-500">Private Seller Workspace</p>
+          <p class="text-xs text-slate-500">Seller Workspace &amp; Recruiter Demo</p>
         </div>
       </div>
       <form id="login-form" class="mt-5 space-y-3">
         <div>
-          <label class="block text-xs font-semibold text-slate-700">Enter Workspace Password</label>
+          <label class="block text-xs font-semibold text-slate-700">Workspace Password</label>
           <input
             id="login-password"
             type="password"
@@ -1116,9 +1116,18 @@
           type="submit"
           class="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
         >
-          Unlock Dashboard
+          Unlock Private Workspace
         </button>
       </form>
+      <div class="mt-3 border-t border-slate-100 pt-3">
+        <button
+          type="button"
+          id="demo-btn"
+          class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+        >
+          👀 Try Interactive Recruiter Demo (No Password)
+        </button>
+      </div>
     </div>
   </div>
 
@@ -1128,10 +1137,67 @@
       const form = document.getElementById("login-form");
       const input = document.getElementById("login-password");
       const errEl = document.getElementById("login-error");
+      const demoBtn = document.getElementById("demo-btn");
 
       if (sessionStorage.getItem("ebaysync_auth") === "true") {
         gate.classList.add("hidden");
       }
+
+      demoBtn.addEventListener("click", () => {
+        gate.classList.add("hidden");
+
+        // Replace live Supabase data with safe sample products so private data stays hidden
+        if (typeof trackedProducts !== "undefined") {
+          trackedProducts = [
+            {
+              asin: "B09G9FPHY6",
+              amazon_title: "Apple iPad (9th Generation) 10.2-Inch Display 64GB Space Gray",
+              ebay_title: "Apple iPad 9th Gen 10.2\" 64GB Wi-Fi Space Gray Tablet - Brand New Sealed",
+              ebay_description: "<p>Brand new Apple iPad 9th Generation with 10.2-inch Retina display and A13 Bionic chip.</p>",
+              image_url: "https://placehold.co",
+              amazon_price: 249.00,
+              ebay_price: 329.99,
+              profit_margin: 15,
+              estimated_profit: 37.27,
+              in_stock: true,
+              is_mock: false,
+              is_published: true,
+              ebay_item_id: "387492018412"
+            },
+            {
+              asin: "B0BSHF7WHW",
+              amazon_title: "Sony WH-1000XM5 Wireless Noise Canceling Headphones Black",
+              ebay_title: "Sony WH-1000XM5 Wireless Noise Canceling Over-Ear Headphones - Black",
+              ebay_description: "<p>Industry-leading noise cancellation with 30-hour battery life and crystal-clear hands-free calling.</p>",
+              image_url: "https://placehold.co",
+              amazon_price: 328.00,
+              ebay_price: 429.99,
+              profit_margin: 14,
+              estimated_profit: 45.02,
+              in_stock: true,
+              is_mock: false,
+              is_published: false,
+              ebay_item_id: null
+            }
+          ];
+          if (typeof renderProducts === "function") renderProducts();
+          if (typeof updateStats === "function") updateStats();
+        }
+
+        // Disable destructive buttons in Demo Mode
+        document.querySelectorAll("button").forEach((btn) => {
+          const txt = btn.textContent.trim();
+          if (["Delete", "Publish to eBay", "Run Repricer Now"].includes(txt)) {
+            btn.disabled = true;
+            btn.title = "Disabled in Recruiter Demo Mode";
+          }
+        });
+
+        const banner = document.createElement("div");
+        banner.className = "bg-amber-400 text-slate-950 text-center text-xs font-semibold py-2 px-4 shadow";
+        banner.textContent = "Recruiter Demo Mode — Sample Data Loaded (Live Store Data Protected)";
+        document.body.prepend(banner);
+      });
 
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
