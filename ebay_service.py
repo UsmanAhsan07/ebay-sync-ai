@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import os
-from typing import Any
+import re
+from typing import Any, Optional
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
@@ -13,8 +14,23 @@ import httpx
 
 DEFAULT_WAREHOUSE_KEY = "default_us_warehouse"
 DEFAULT_CATEGORY_ID = "112529"
-TABLET_FALLBACK_CATEGORY_ID = "171485"
 FALLBACK_IMAGE_URL = "https://ir.ebaystatic.com/pictures/aw/pics/s_1x2.gif"
+
+DEFAULT_ASPECTS: dict[str, list[str]] = {
+    "Brand": ["Unbranded"],
+    "Type": ["Standard"],
+    "Size Type": ["Regular"],
+    "Size": ["M"],
+    "Department": ["Men"],
+    "Color": ["Multicolor"],
+    "Style": ["Classic"],
+    "Model": ["Standard"],
+}
+
+MISSING_ASPECT_RE = re.compile(
+    r"item specific\s+['\"]?([A-Za-z0-9 /\-&]+?)['\"]?\s+is missing",
+    re.IGNORECASE,
+)
 
 
 class EbayApiError(Exception):
@@ -80,13 +96,16 @@ async def _upsert_inventory_item(
     title: str,
     description: str,
     image_url: str,
+    aspects: dict[str, list[str]],
 ) -> None:
-    """Step B: Create or replace inventory item keyed by ASIN."""
+    """Step 3: Create or replace inventory item keyed by ASIN with category aspects."""
     valid_image = image_url if image_url.startswith(("https://", "http://")) else FALLBACK_IMAGE_URL
+    clean_title = title[:80].strip()
     payload = {
         "product": {
-            "title": title[:80].strip(),
-            "description": description or f"<p>{title[:80].strip()}</p>",
+            "title": clean_title,
+            "description": description or f"<p>{clean_title}</p>",
+            "aspects": aspects,
             "imageUrls": [valid_image],
         },
         "condition": "NEW",
@@ -199,19 +218,12 @@ async def _get_listing_policies(client: httpx.AsyncClient, api_base: str) -> dic
     }
 
 
-def _fallback_leaf_category_id(title: str) -> str:
-    lowered = title.lower()
-    if "tablet" in lowered or "ipad" in lowered or "ebook" in lowered:
-        return TABLET_FALLBACK_CATEGORY_ID
-    return DEFAULT_CATEGORY_ID
-
-
 async def _resolve_leaf_category_id(
     client: httpx.AsyncClient,
     api_base: str,
     title: str,
 ) -> str:
-    """Fetch a guaranteed leaf category ID from eBay Taxonomy API, with leaf fallback."""
+    """Step 1: Fetch a guaranteed leaf category ID from eBay Taxonomy API."""
     query = quote(title[:60].strip() or "electronics")
     url = f"{api_base}/commerce/taxonomy/v1/category_tree/0/get_category_suggestions?q={query}"
     try:
@@ -224,19 +236,69 @@ async def _resolve_leaf_category_id(
                     return str(cat_id)
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         pass
-    return _fallback_leaf_category_id(title)
+    return DEFAULT_CATEGORY_ID
 
 
-async def _create_and_publish_offer(
+async def _fetch_category_aspects(
+    client: httpx.AsyncClient,
+    api_base: str,
+    category_id: str,
+) -> dict[str, list[str]]:
+    """Step 2: Fetch required item specifics for category_id and merge safe defaults."""
+    aspects: dict[str, list[str]] = {}
+    url = f"{api_base}/commerce/taxonomy/v1/category_tree/0/get_item_aspects_for_category"
+    try:
+        res = await client.get(url, params={"category_id": category_id})
+        if res.is_success:
+            for aspect in res.json().get("aspects") or []:
+                constraint = aspect.get("aspectConstraint") or {}
+                if constraint.get("aspectRequired") is not True:
+                    continue
+                name = str(aspect.get("localizedAspectName") or "").strip()
+                if not name:
+                    continue
+                if name.lower() == "brand":
+                    aspects[name] = ["Unbranded"]
+                elif aspect.get("aspectValues"):
+                    first_val = str(aspect["aspectValues"][0].get("localizedValue") or "Standard")
+                    aspects[name] = [first_val]
+                else:
+                    aspects[name] = ["Standard"]
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        pass
+
+    for key, default_val in DEFAULT_ASPECTS.items():
+        aspects.setdefault(key, list(default_val))
+    return aspects
+
+
+def _extract_missing_aspect_name(detail: Any) -> Optional[str]:
+    """Parse missing item specific name X from an eBay 400 error payload."""
+    messages: list[str] = []
+    if isinstance(detail, dict):
+        for err in detail.get("errors") or []:
+            if isinstance(err, dict) and err.get("message"):
+                messages.append(str(err["message"]))
+    messages.append(str(detail))
+
+    for msg in messages:
+        if "item specific" not in msg.lower():
+            continue
+        match = MISSING_ASPECT_RE.search(msg)
+        if match:
+            return match.group(1).strip()
+    return None
+
+
+async def _create_or_update_offer(
     client: httpx.AsyncClient,
     api_base: str,
     sku: str,
-    title: str,
     description: str,
     ebay_price: float,
     category_id: str,
-) -> tuple[str, str]:
-    """Step C: Create/update offer for SKU with a valid leaf category and publish it."""
+) -> str:
+    """Create or update an offer for SKU and return offerId."""
     policies = await _get_listing_policies(client, api_base)
     offer_payload = {
         "sku": sku,
@@ -255,25 +317,50 @@ async def _create_and_publish_offer(
         "listingPolicies": policies,
     }
 
-    offer_res = await client.post(f"{api_base}/sell/inventory/v1/offer", json=offer_payload)
-    if offer_res.is_success:
-        offer_id = offer_res.json()["offerId"]
-    else:
-        existing_res = await client.get(f"{api_base}/sell/inventory/v1/offer", params={"sku": sku})
-        if existing_res.is_success and (existing_res.json().get("offers") or []):
-            offer_id = existing_res.json()["offers"][0]["offerId"]
-            upd_res = await client.put(
-                f"{api_base}/sell/inventory/v1/offer/{offer_id}",
-                json=offer_payload,
-            )
-            _raise_if_error(upd_res)
-        else:
-            _raise_if_error(offer_res)
+    existing_res = await client.get(f"{api_base}/sell/inventory/v1/offer", params={"sku": sku})
+    if existing_res.is_success and (existing_res.json().get("offers") or []):
+        offer_id = existing_res.json()["offers"][0]["offerId"]
+        upd_res = await client.put(
+            f"{api_base}/sell/inventory/v1/offer/{offer_id}",
+            json=offer_payload,
+        )
+        _raise_if_error(upd_res)
+        return offer_id
 
-    pub_res = await client.post(f"{api_base}/sell/inventory/v1/offer/{offer_id}/publish")
-    _raise_if_error(pub_res)
-    listing_id = pub_res.json()["listingId"]
-    return offer_id, listing_id
+    offer_res = await client.post(f"{api_base}/sell/inventory/v1/offer", json=offer_payload)
+    _raise_if_error(offer_res)
+    return offer_res.json()["offerId"]
+
+
+async def _publish_offer_with_aspect_retry(
+    client: httpx.AsyncClient,
+    api_base: str,
+    sku: str,
+    title: str,
+    description: str,
+    image_url: str,
+    aspects: dict[str, list[str]],
+    offer_id: str,
+) -> str:
+    """Publish offer, retrying once if eBay reports a missing item specific."""
+    pub_url = f"{api_base}/sell/inventory/v1/offer/{offer_id}/publish"
+    pub_res = await client.post(pub_url)
+    if pub_res.is_success:
+        return pub_res.json()["listingId"]
+
+    detail = _extract_error_detail(pub_res)
+    if pub_res.status_code == 400 and "item specific" in str(detail).lower():
+        missing_aspect = _extract_missing_aspect_name(detail)
+        if missing_aspect:
+            aspects[missing_aspect] = ["Standard"]
+            await _upsert_inventory_item(
+                client, api_base, sku, title, description, image_url, aspects
+            )
+            retry_res = await client.post(pub_url)
+            _raise_if_error(retry_res)
+            return retry_res.json()["listingId"]
+
+    raise EbayApiError(pub_res.status_code, detail)
 
 
 def _is_business_policy_ineligible(exc: EbayApiError) -> bool:
@@ -393,14 +480,20 @@ async def publish_product_to_ebay(product: dict[str, Any]) -> dict[str, str]:
     }
 
     offer_id = ""
-    category_id = _fallback_leaf_category_id(title)
+    category_id = DEFAULT_CATEGORY_ID
     try:
         async with httpx.AsyncClient(headers=headers, timeout=20.0) as client:
             category_id = await _resolve_leaf_category_id(client, api_base, title)
+            aspects = await _fetch_category_aspects(client, api_base, category_id)
             await _ensure_merchant_location(client, api_base)
-            await _upsert_inventory_item(client, api_base, sku, title, description, image_url)
-            offer_id, listing_id = await _create_and_publish_offer(
-                client, api_base, sku, title, description, ebay_price, category_id
+            await _upsert_inventory_item(
+                client, api_base, sku, title, description, image_url, aspects
+            )
+            offer_id = await _create_or_update_offer(
+                client, api_base, sku, description, ebay_price, category_id
+            )
+            listing_id = await _publish_offer_with_aspect_retry(
+                client, api_base, sku, title, description, image_url, aspects, offer_id
             )
     except EbayApiError as exc:
         if not _is_business_policy_ineligible(exc):
