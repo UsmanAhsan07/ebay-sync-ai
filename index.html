@@ -1089,9 +1089,8 @@
     loadOrders();
     loadRepricerLogs();
   </script>
-
-  <!-- Password Login Gate + Safe Recruiter Demo Mode -->
-  <div id="login-gate" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/85 backdrop-blur-sm p-4">
+  <!-- Password Login Gate + Isolated Recruiter Demo Mode -->
+  <div id="login-gate" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/90 backdrop-blur-md p-4">
     <div class="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
       <div class="flex items-center gap-2.5">
         <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white font-bold">⚡</div>
@@ -1125,7 +1124,7 @@
           id="demo-btn"
           class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
         >
-          👀 Try Interactive Recruiter Demo (No Password)
+          👀 Try Interactive Recruiter Demo (Isolated Sandbox)
         </button>
       </div>
     </div>
@@ -1139,65 +1138,139 @@
       const errEl = document.getElementById("login-error");
       const demoBtn = document.getElementById("demo-btn");
 
+      function activateIsolatedDemo() {
+        window.__IS_DEMO_MODE__ = true;
+        gate.classList.add("hidden");
+
+        let demoProducts = [
+          {
+            asin: "B09G9FPHY6",
+            amazon_title: "Apple iPad (9th Generation) 10.2-Inch Display 64GB Space Gray",
+            ebay_title: "Apple iPad 9th Gen 10.2\" 64GB Wi-Fi Space Gray Tablet - Brand New Sealed",
+            ebay_description: "<p>Brand new Apple iPad 9th Generation with 10.2-inch Retina display and A13 Bionic chip.</p>",
+            image_url: "https://" + "placehold.co" + "/200x200/eef2ff/4f46e5?text=iPad+9th+Gen",
+            amazon_price: 249.00,
+            ebay_price: 329.99,
+            profit_margin: 15,
+            estimated_profit: 37.27,
+            in_stock: true,
+            is_mock: false,
+            is_published: true,
+            ebay_item_id: "387492018412"
+          },
+          {
+            asin: "B0BSHF7WHW",
+            amazon_title: "Sony WH-1000XM5 Wireless Noise Canceling Headphones Black",
+            ebay_title: "Sony WH-1000XM5 Wireless Noise Canceling Over-Ear Headphones - Black",
+            ebay_description: "<p>Industry-leading noise cancellation with 30-hour battery life and crystal-clear calling.</p>",
+            image_url: "https://" + "placehold.co" + "/200x200/eef2ff/4f46e5?text=Sony+XM5",
+            amazon_price: 328.00,
+            ebay_price: 429.99,
+            profit_margin: 14,
+            estimated_profit: 45.02,
+            in_stock: true,
+            is_mock: false,
+            is_published: false,
+            ebay_item_id: null
+          }
+        ];
+
+        let demoOrders = [
+          {
+            ebay_order_id: "DEMO-19-08421-7731",
+            asin: "B09G9FPHY6",
+            item_title: "Apple iPad 9th Gen 10.2\" 64GB Wi-Fi Space Gray Tablet",
+            buyer_name: "Demo Buyer (Sample)",
+            shipping_address: "742 Evergreen Terrace, Austin, TX 78701, USA",
+            sale_price: 329.99,
+            status: "Pending Fulfillment",
+            tracking_number: null
+          }
+        ];
+
+        const origFetch = window.fetch.bind(window);
+        window.fetch = async function (url, options = {}) {
+          const path = typeof url === "string" ? url : url.url;
+          const method = (options.method || "GET").toUpperCase();
+
+          if (path.includes("/products/import") && method === "POST") {
+            const body = JSON.parse(options.body || "{}");
+            const prevRes = await origFetch("/products/preview", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                amazon_input: body.amazon_input,
+                profit_margin_percent: body.profit_margin_percent || 20
+              })
+            });
+            const prev = await prevRes.json();
+            if (!prevRes.ok) return new Response(JSON.stringify(prev), { status: prevRes.status });
+
+            const newItem = {
+              asin: prev.product.asin,
+              amazon_title: prev.product.title,
+              ebay_title: prev.listing.seo_title,
+              ebay_description: prev.listing.html_description,
+              image_url: prev.product.image_url,
+              amazon_price: prev.pricing.amazon_price,
+              ebay_price: prev.pricing.ebay_price,
+              profit_margin: prev.pricing.profit_margin_percent,
+              estimated_profit: prev.pricing.estimated_profit,
+              in_stock: prev.product.in_stock,
+              is_mock: prev.product.is_mock,
+              is_published: false,
+              ebay_item_id: null
+            };
+            demoProducts = [newItem, ...demoProducts.filter((p) => p.asin !== newItem.asin)];
+            return new Response(JSON.stringify({ product: newItem }), { status: 200 });
+          }
+
+          if (path.includes("/products/") && method === "DELETE") {
+            const asin = path.split("/products/")[1];
+            demoProducts = demoProducts.filter((p) => p.asin !== asin);
+            return new Response(JSON.stringify({ deleted: asin }), { status: 200 });
+          }
+
+          if (path.endsWith("/products") && method === "GET") {
+            return new Response(JSON.stringify({ products: demoProducts }), { status: 200 });
+          }
+
+          if (path.endsWith("/orders") && method === "GET") {
+            return new Response(JSON.stringify({ orders: demoOrders }), { status: 200 });
+          }
+
+          if (path.includes("/orders/simulate") && method === "POST") {
+            const sample = {
+              ebay_order_id: "DEMO-" + Math.floor(100000 + Math.random() * 900000),
+              asin: demoProducts[0]?.asin || "B09G9FPHY6",
+              item_title: demoProducts[0]?.ebay_title || "Sample Demo Product",
+              buyer_name: "Alex Rivera (Demo)",
+              shipping_address: "1600 Amphitheatre Pkwy, Mountain View, CA 94043, USA",
+              sale_price: demoProducts[0]?.ebay_price || 99.99,
+              status: "Pending Fulfillment",
+              tracking_number: null
+            };
+            demoOrders = [sample, ...demoOrders];
+            return new Response(JSON.stringify({ order: sample }), { status: 200 });
+          }
+
+          return origFetch(url, options);
+        };
+
+        if (typeof loadProducts === "function") loadProducts();
+        if (typeof loadOrders === "function") loadOrders();
+
+        const banner = document.createElement("div");
+        banner.className = "bg-amber-400 text-slate-950 text-center text-xs font-semibold py-2 px-4 shadow";
+        banner.textContent = "Recruiter Demo Sandbox — Safe In-Memory Mode (Real Store Database Completely Isolated)";
+        document.body.prepend(banner);
+      }
+
       if (sessionStorage.getItem("ebaysync_auth") === "true") {
         gate.classList.add("hidden");
       }
 
-      demoBtn.addEventListener("click", () => {
-        gate.classList.add("hidden");
-
-        // Replace live Supabase data with safe sample products so private data stays hidden
-        if (typeof trackedProducts !== "undefined") {
-          trackedProducts = [
-            {
-              asin: "B09G9FPHY6",
-              amazon_title: "Apple iPad (9th Generation) 10.2-Inch Display 64GB Space Gray",
-              ebay_title: "Apple iPad 9th Gen 10.2\" 64GB Wi-Fi Space Gray Tablet - Brand New Sealed",
-              ebay_description: "<p>Brand new Apple iPad 9th Generation with 10.2-inch Retina display and A13 Bionic chip.</p>",
-              image_url: "https://placehold.co",
-              amazon_price: 249.00,
-              ebay_price: 329.99,
-              profit_margin: 15,
-              estimated_profit: 37.27,
-              in_stock: true,
-              is_mock: false,
-              is_published: true,
-              ebay_item_id: "387492018412"
-            },
-            {
-              asin: "B0BSHF7WHW",
-              amazon_title: "Sony WH-1000XM5 Wireless Noise Canceling Headphones Black",
-              ebay_title: "Sony WH-1000XM5 Wireless Noise Canceling Over-Ear Headphones - Black",
-              ebay_description: "<p>Industry-leading noise cancellation with 30-hour battery life and crystal-clear hands-free calling.</p>",
-              image_url: "https://placehold.co",
-              amazon_price: 328.00,
-              ebay_price: 429.99,
-              profit_margin: 14,
-              estimated_profit: 45.02,
-              in_stock: true,
-              is_mock: false,
-              is_published: false,
-              ebay_item_id: null
-            }
-          ];
-          if (typeof renderProducts === "function") renderProducts();
-          if (typeof updateStats === "function") updateStats();
-        }
-
-        // Disable destructive buttons in Demo Mode
-        document.querySelectorAll("button").forEach((btn) => {
-          const txt = btn.textContent.trim();
-          if (["Delete", "Publish to eBay", "Run Repricer Now"].includes(txt)) {
-            btn.disabled = true;
-            btn.title = "Disabled in Recruiter Demo Mode";
-          }
-        });
-
-        const banner = document.createElement("div");
-        banner.className = "bg-amber-400 text-slate-950 text-center text-xs font-semibold py-2 px-4 shadow";
-        banner.textContent = "Recruiter Demo Mode — Sample Data Loaded (Live Store Data Protected)";
-        document.body.prepend(banner);
-      });
+      demoBtn.addEventListener("click", activateIsolatedDemo);
 
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -1211,6 +1284,8 @@
           if (!res.ok) throw new Error("Incorrect password");
           sessionStorage.setItem("ebaysync_auth", "true");
           gate.classList.add("hidden");
+          if (typeof loadProducts === "function") loadProducts();
+          if (typeof loadOrders === "function") loadOrders();
         } catch (err) {
           errEl.textContent = err.message;
           errEl.classList.remove("hidden");
