@@ -18,6 +18,24 @@
   </script>
 </head>
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+  <!-- Recruiter Demo Banner (hidden unless in Demo Mode) -->
+  <div id="demo-banner" class="hidden border-b border-amber-300 bg-amber-400 px-4 py-2 text-slate-950 shadow-sm">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+      <div class="flex items-center gap-2">
+        <span class="inline-block h-2 w-2 rounded-full bg-slate-900"></span>
+        <span>Recruiter Demo Mode — Isolated Sandbox (Database Calls Disabled)</span>
+      </div>
+      <button
+        id="switch-private-btn"
+        type="button"
+        onclick="switchToPrivateLogin()"
+        class="rounded-lg bg-slate-950 px-3 py-1 text-xs font-semibold text-white transition hover:bg-slate-800"
+      >
+        Switch to Private Login
+      </button>
+    </div>
+  </div>
+
   <!-- Top Navigation -->
   <header class="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur">
     <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
@@ -51,6 +69,14 @@
             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
           </svg>
           <span id="run-repricer-label">Run Repricer Now</span>
+        </button>
+        <button
+          id="lock-workspace-btn"
+          type="button"
+          onclick="lockWorkspace()"
+          class="hidden inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+        >
+          Lock Workspace
         </button>
       </div>
     </div>
@@ -340,6 +366,47 @@
     id="toast"
     class="pointer-events-none fixed bottom-5 right-5 z-50 translate-y-3 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-medium text-white opacity-0 shadow-lg transition-all duration-200"
   ></div>
+
+  <!-- Password Login Gate + Isolated Recruiter Demo Mode -->
+  <div id="login-gate" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/90 p-4 backdrop-blur-md">
+    <div class="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+      <div class="flex items-center gap-2.5">
+        <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 font-bold text-white">⚡</div>
+        <div>
+          <h2 class="text-base font-bold text-slate-900">eBaySync AI</h2>
+          <p class="text-xs text-slate-500">Seller Workspace &amp; Recruiter Demo</p>
+        </div>
+      </div>
+      <form id="login-form" class="mt-5 space-y-3">
+        <div>
+          <label for="login-password" class="block text-xs font-semibold text-slate-700">Workspace Password</label>
+          <input
+            id="login-password"
+            type="password"
+            required
+            placeholder="••••••••"
+            class="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+          />
+        </div>
+        <p id="login-error" class="hidden text-xs font-medium text-rose-600"></p>
+        <button
+          type="submit"
+          class="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
+        >
+          Unlock Private Workspace
+        </button>
+      </form>
+      <div class="mt-3 border-t border-slate-100 pt-3">
+        <button
+          type="button"
+          id="demo-btn"
+          class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+        >
+          Try Interactive Recruiter Demo
+        </button>
+      </div>
+    </div>
+  </div>
 
   <script>
     let trackedProducts = [];
@@ -1085,212 +1152,321 @@
         renderOrders();
       }
     }
-    loadProducts();
-    loadOrders();
-    loadRepricerLogs();
-  </script>
-  <!-- Password Login Gate + Isolated Recruiter Demo Mode -->
-  <div id="login-gate" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/90 backdrop-blur-md p-4">
-    <div class="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
-      <div class="flex items-center gap-2.5">
-        <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white font-bold">⚡</div>
-        <div>
-          <h2 class="text-base font-bold text-slate-900">eBaySync AI</h2>
-          <p class="text-xs text-slate-500">Seller Workspace &amp; Recruiter Demo</p>
-        </div>
-      </div>
-      <form id="login-form" class="mt-5 space-y-3">
-        <div>
-          <label class="block text-xs font-semibold text-slate-700">Workspace Password</label>
-          <input
-            id="login-password"
-            type="password"
-            required
-            placeholder="••••••••"
-            class="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-          />
-        </div>
-        <p id="login-error" class="hidden text-xs font-medium text-rose-600"></p>
-        <button
-          type="submit"
-          class="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
-        >
-          Unlock Private Workspace
-        </button>
-      </form>
-      <div class="mt-3 border-t border-slate-100 pt-3">
-        <button
-          type="button"
-          id="demo-btn"
-          class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-        >
-          👀 Try Interactive Recruiter Demo (Isolated Sandbox)
-        </button>
-      </div>
-    </div>
-  </div>
+    // Auth Gate & 100% Isolated Recruiter Demo Mode
+    const AUTH_KEY = "ebaysync_auth";
+    const nativeFetch = window.fetch.bind(window);
 
-  <script>
-    (function () {
+    function createDemoSandbox() {
+      let demoProducts = [
+        {
+          asin: "B09G9FPHY6",
+          amazon_title: "Apple iPad (9th Generation) 10.2-Inch Display 64GB Space Gray",
+          ebay_title: "Apple iPad 9th Gen 10.2\" 64GB Wi-Fi Space Gray Tablet - Brand New",
+          html_description: "<p>Brand new Apple iPad 9th Generation with 10.2-inch Retina display.</p>",
+          image_url: "https://placehold.co/200x200/eef2ff/4f46e5?text=iPad+9th+Gen",
+          amazon_price: 249.00,
+          ebay_price: 329.99,
+          profit_margin_percent: 15,
+          estimated_profit: 37.27,
+          in_stock: true,
+          is_mock: false,
+          is_published: true,
+          ebay_item_id: "EBAY-3874920184"
+        },
+        {
+          asin: "B0BSHF7WHW",
+          amazon_title: "Sony WH-1000XM5 Wireless Noise Canceling Headphones Black",
+          ebay_title: "Sony WH-1000XM5 Wireless Noise Canceling Over-Ear Headphones - Black",
+          html_description: "<p>Industry-leading noise cancellation with 30-hour battery life.</p>",
+          image_url: "https://placehold.co/200x200/eef2ff/4f46e5?text=Sony+XM5",
+          amazon_price: 328.00,
+          ebay_price: 429.99,
+          profit_margin_percent: 14,
+          estimated_profit: 45.02,
+          in_stock: true,
+          is_mock: false,
+          is_published: false,
+          ebay_item_id: null
+        }
+      ];
+
+      let demoOrders = [
+        {
+          id: "demo-ord-1",
+          order_number: "EBAY-ORD-842177",
+          asin: "B09G9FPHY6",
+          product_title: "Apple iPad 9th Gen 10.2\" 64GB Wi-Fi Space Gray Tablet - Brand New",
+          buyer_name: "Demo Buyer (Sample)",
+          shipping_address: "742 Evergreen Terrace, Austin, TX 78701, USA",
+          sale_price: 329.99,
+          amazon_cost: 249.00,
+          net_profit: 37.27,
+          status: "Pending Fulfillment",
+          tracking_number: null
+        }
+      ];
+
+      let demoLogs = [
+        {
+          checked_at: new Date().toISOString(),
+          asin: "B09G9FPHY6",
+          old_amazon_price: 249.00,
+          new_amazon_price: 249.00,
+          old_ebay_price: 329.99,
+          new_ebay_price: 329.99,
+          in_stock: true,
+          note: "Demo sandbox check — No change"
+        }
+      ];
+
+      function jsonResponse(payload, status = 200) {
+        return new Response(JSON.stringify(payload), {
+          status,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+
+      window.fetch = async function (url, options = {}) {
+        const path = typeof url === "string" ? url : url.url;
+        const method = (options.method || "GET").toUpperCase();
+
+        // Allow /products/preview and /auth/login to hit backend
+        if (path.startsWith("/products/preview") || path.startsWith("/auth/login")) {
+          return nativeFetch(url, options);
+        }
+
+        if (path === "/products" && method === "GET") {
+          return jsonResponse({ products: demoProducts });
+        }
+
+        if (path === "/products/import" && method === "POST") {
+          const body = JSON.parse(options.body || "{}");
+          const prevRes = await nativeFetch("/products/preview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              amazon_input: body.amazon_input,
+              profit_margin_percent: body.profit_margin_percent ?? 20
+            })
+          });
+          const prev = await prevRes.json();
+          if (!prevRes.ok) return jsonResponse(prev, prevRes.status);
+
+          const newItem = {
+            asin: prev.product.asin,
+            amazon_title: prev.product.title,
+            ebay_title: prev.listing.seo_title,
+            html_description: prev.listing.html_description,
+            image_url: prev.product.image_url,
+            amazon_price: prev.pricing.amazon_price,
+            ebay_price: prev.pricing.ebay_price,
+            profit_margin_percent: prev.pricing.profit_margin_percent,
+            estimated_profit: prev.pricing.estimated_profit,
+            in_stock: prev.product.in_stock,
+            is_mock: prev.product.is_mock,
+            is_published: false,
+            ebay_item_id: null
+          };
+          demoProducts = [newItem, ...demoProducts.filter((p) => p.asin !== newItem.asin)];
+          return jsonResponse({ product: newItem });
+        }
+
+        if (path.startsWith("/products/") && path.endsWith("/recheck") && method === "POST") {
+          const asin = decodeURIComponent(path.slice("/products/".length, -"/recheck".length));
+          const existing = demoProducts.find((p) => p.asin === asin);
+          if (!existing) return jsonResponse({ detail: `Product ${asin} not found.` }, 404);
+
+          const prevRes = await nativeFetch("/products/preview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              amazon_input: asin,
+              profit_margin_percent: existing.profit_margin_percent ?? 20
+            })
+          });
+          const prev = await prevRes.json();
+          if (!prevRes.ok) return jsonResponse(prev, prevRes.status);
+
+          const updated = {
+            ...existing,
+            amazon_price: prev.pricing.amazon_price,
+            ebay_price: prev.pricing.ebay_price,
+            estimated_profit: prev.pricing.estimated_profit,
+            in_stock: prev.product.in_stock,
+            is_mock: prev.product.is_mock
+          };
+          demoProducts = demoProducts.map((p) => (p.asin === asin ? updated : p));
+          demoLogs.unshift({
+            checked_at: new Date().toISOString(),
+            asin,
+            old_amazon_price: existing.amazon_price,
+            new_amazon_price: updated.amazon_price,
+            old_ebay_price: existing.ebay_price,
+            new_ebay_price: updated.ebay_price,
+            in_stock: updated.in_stock,
+            note: "Demo re-check completed"
+          });
+          return jsonResponse({ product: updated });
+        }
+
+        if (path.startsWith("/products/") && path.endsWith("/publish") && method === "POST") {
+          const asin = decodeURIComponent(path.slice("/products/".length, -"/publish".length));
+          const existing = demoProducts.find((p) => p.asin === asin);
+          if (!existing) return jsonResponse({ detail: `Product ${asin} not found.` }, 404);
+
+          const updated = {
+            ...existing,
+            is_published: true,
+            ebay_item_id: existing.ebay_item_id || `EBAY-${Math.floor(1000000000 + Math.random() * 9000000000)}`
+          };
+          demoProducts = demoProducts.map((p) => (p.asin === asin ? updated : p));
+          return jsonResponse({ product: updated, mode: "sandbox" });
+        }
+
+        if (path.startsWith("/products/") && method === "DELETE") {
+          const asin = decodeURIComponent(path.slice("/products/".length));
+          demoProducts = demoProducts.filter((p) => p.asin !== asin);
+          return jsonResponse({ deleted: true, asin });
+        }
+
+        if (path === "/orders" && method === "GET") {
+          return jsonResponse({ orders: demoOrders });
+        }
+
+        if (path === "/orders/simulate" && method === "POST") {
+          if (demoProducts.length === 0) {
+            return jsonResponse({ detail: "Import at least one demo product first." }, 400);
+          }
+          const prod = demoProducts.find((p) => p.is_published) || demoProducts[0];
+          const sample = {
+            id: "demo-ord-" + Date.now(),
+            order_number: "EBAY-ORD-" + Math.floor(100000 + Math.random() * 900000),
+            asin: prod.asin,
+            product_title: prod.ebay_title || prod.amazon_title,
+            buyer_name: "Alex Rivera (Demo)",
+            shipping_address: "1600 Amphitheatre Pkwy, Mountain View, CA 94043, USA",
+            sale_price: prod.ebay_price,
+            amazon_cost: prod.amazon_price,
+            net_profit: prod.estimated_profit,
+            status: "Pending Fulfillment",
+            tracking_number: null
+          };
+          demoOrders = [sample, ...demoOrders];
+          return jsonResponse({ order: sample });
+        }
+
+        if (path.startsWith("/orders/") && path.endsWith("/fulfill") && method === "POST") {
+          const orderId = decodeURIComponent(path.slice("/orders/".length, -"/fulfill".length));
+          const existing = demoOrders.find((o) => String(o.id) === String(orderId));
+          if (!existing) return jsonResponse({ detail: `Order ${orderId} not found.` }, 404);
+
+          const updated = {
+            ...existing,
+            status: "Shipped & Synced",
+            tracking_number: "AMZ-TRK-" + Math.floor(10000000 + Math.random() * 90000000)
+          };
+          demoOrders = demoOrders.map((o) => (String(o.id) === String(orderId) ? updated : o));
+          return jsonResponse({ order: updated });
+        }
+
+        if (path === "/repricer/logs" && method === "GET") {
+          return jsonResponse({ logs: demoLogs.slice(0, 20), scheduler_running: true, interval_minutes: 15 });
+        }
+
+        if (path === "/repricer/run-now" && method === "POST") {
+          demoLogs.unshift({
+            checked_at: new Date().toISOString(),
+            asin: demoProducts[0]?.asin || "DEMO",
+            old_amazon_price: demoProducts[0]?.amazon_price || 0,
+            new_amazon_price: demoProducts[0]?.amazon_price || 0,
+            old_ebay_price: demoProducts[0]?.ebay_price || 0,
+            new_ebay_price: demoProducts[0]?.ebay_price || 0,
+            in_stock: true,
+            note: "Demo manual repricer cycle"
+          });
+          return jsonResponse({
+            checked: demoProducts.length,
+            updated: 0,
+            errors: 0,
+            scheduler_running: true,
+            interval_minutes: 15
+          });
+        }
+
+        return jsonResponse({ detail: "Blocked in Demo Sandbox" }, 403);
+      };
+    }
+
+    function lockWorkspace() {
+      sessionStorage.setItem(AUTH_KEY, "locked");
+      window.location.reload();
+    }
+
+    function switchToPrivateLogin() {
+      sessionStorage.setItem(AUTH_KEY, "locked");
+      window.location.reload();
+    }
+
+    function enterDemoMode() {
+      sessionStorage.setItem(AUTH_KEY, "demo");
+      document.getElementById("login-gate").classList.add("hidden");
+      document.getElementById("demo-banner").classList.remove("hidden");
+      document.getElementById("lock-workspace-btn").classList.add("hidden");
+      createDemoSandbox();
+      loadProducts();
+      loadOrders();
+      loadRepricerLogs();
+    }
+
+    function enterPrivateMode() {
+      sessionStorage.setItem(AUTH_KEY, "true");
+      document.getElementById("login-gate").classList.add("hidden");
+      document.getElementById("demo-banner").classList.add("hidden");
+      document.getElementById("lock-workspace-btn").classList.remove("hidden");
+      loadProducts();
+      loadOrders();
+      loadRepricerLogs();
+    }
+
+    (function initAuthGate() {
+      const state = sessionStorage.getItem(AUTH_KEY);
+      if (state !== "true" && state !== "demo") {
+        sessionStorage.setItem(AUTH_KEY, "locked");
+      }
+
       const gate = document.getElementById("login-gate");
       const form = document.getElementById("login-form");
       const input = document.getElementById("login-password");
       const errEl = document.getElementById("login-error");
       const demoBtn = document.getElementById("demo-btn");
 
-      function activateIsolatedDemo() {
-        window.__IS_DEMO_MODE__ = true;
-        gate.classList.add("hidden");
-
-        let demoProducts = [
-          {
-            asin: "B09G9FPHY6",
-            amazon_title: "Apple iPad (9th Generation) 10.2-Inch Display 64GB Space Gray",
-            ebay_title: "Apple iPad 9th Gen 10.2\" 64GB Wi-Fi Space Gray Tablet - Brand New Sealed",
-            ebay_description: "<p>Brand new Apple iPad 9th Generation with 10.2-inch Retina display and A13 Bionic chip.</p>",
-            image_url: "https://" + "placehold.co" + "/200x200/eef2ff/4f46e5?text=iPad+9th+Gen",
-            amazon_price: 249.00,
-            ebay_price: 329.99,
-            profit_margin: 15,
-            estimated_profit: 37.27,
-            in_stock: true,
-            is_mock: false,
-            is_published: true,
-            ebay_item_id: "387492018412"
-          },
-          {
-            asin: "B0BSHF7WHW",
-            amazon_title: "Sony WH-1000XM5 Wireless Noise Canceling Headphones Black",
-            ebay_title: "Sony WH-1000XM5 Wireless Noise Canceling Over-Ear Headphones - Black",
-            ebay_description: "<p>Industry-leading noise cancellation with 30-hour battery life and crystal-clear calling.</p>",
-            image_url: "https://" + "placehold.co" + "/200x200/eef2ff/4f46e5?text=Sony+XM5",
-            amazon_price: 328.00,
-            ebay_price: 429.99,
-            profit_margin: 14,
-            estimated_profit: 45.02,
-            in_stock: true,
-            is_mock: false,
-            is_published: false,
-            ebay_item_id: null
-          }
-        ];
-
-        let demoOrders = [
-          {
-            ebay_order_id: "DEMO-19-08421-7731",
-            asin: "B09G9FPHY6",
-            item_title: "Apple iPad 9th Gen 10.2\" 64GB Wi-Fi Space Gray Tablet",
-            buyer_name: "Demo Buyer (Sample)",
-            shipping_address: "742 Evergreen Terrace, Austin, TX 78701, USA",
-            sale_price: 329.99,
-            status: "Pending Fulfillment",
-            tracking_number: null
-          }
-        ];
-
-        const origFetch = window.fetch.bind(window);
-        window.fetch = async function (url, options = {}) {
-          const path = typeof url === "string" ? url : url.url;
-          const method = (options.method || "GET").toUpperCase();
-
-          if (path.includes("/products/import") && method === "POST") {
-            const body = JSON.parse(options.body || "{}");
-            const prevRes = await origFetch("/products/preview", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                amazon_input: body.amazon_input,
-                profit_margin_percent: body.profit_margin_percent || 20
-              })
-            });
-            const prev = await prevRes.json();
-            if (!prevRes.ok) return new Response(JSON.stringify(prev), { status: prevRes.status });
-
-            const newItem = {
-              asin: prev.product.asin,
-              amazon_title: prev.product.title,
-              ebay_title: prev.listing.seo_title,
-              ebay_description: prev.listing.html_description,
-              image_url: prev.product.image_url,
-              amazon_price: prev.pricing.amazon_price,
-              ebay_price: prev.pricing.ebay_price,
-              profit_margin: prev.pricing.profit_margin_percent,
-              estimated_profit: prev.pricing.estimated_profit,
-              in_stock: prev.product.in_stock,
-              is_mock: prev.product.is_mock,
-              is_published: false,
-              ebay_item_id: null
-            };
-            demoProducts = [newItem, ...demoProducts.filter((p) => p.asin !== newItem.asin)];
-            return new Response(JSON.stringify({ product: newItem }), { status: 200 });
-          }
-
-          if (path.includes("/products/") && method === "DELETE") {
-            const asin = path.split("/products/")[1];
-            demoProducts = demoProducts.filter((p) => p.asin !== asin);
-            return new Response(JSON.stringify({ deleted: asin }), { status: 200 });
-          }
-
-          if (path.endsWith("/products") && method === "GET") {
-            return new Response(JSON.stringify({ products: demoProducts }), { status: 200 });
-          }
-
-          if (path.endsWith("/orders") && method === "GET") {
-            return new Response(JSON.stringify({ orders: demoOrders }), { status: 200 });
-          }
-
-          if (path.includes("/orders/simulate") && method === "POST") {
-            const sample = {
-              ebay_order_id: "DEMO-" + Math.floor(100000 + Math.random() * 900000),
-              asin: demoProducts[0]?.asin || "B09G9FPHY6",
-              item_title: demoProducts[0]?.ebay_title || "Sample Demo Product",
-              buyer_name: "Alex Rivera (Demo)",
-              shipping_address: "1600 Amphitheatre Pkwy, Mountain View, CA 94043, USA",
-              sale_price: demoProducts[0]?.ebay_price || 99.99,
-              status: "Pending Fulfillment",
-              tracking_number: null
-            };
-            demoOrders = [sample, ...demoOrders];
-            return new Response(JSON.stringify({ order: sample }), { status: 200 });
-          }
-
-          return origFetch(url, options);
-        };
-
-        if (typeof loadProducts === "function") loadProducts();
-        if (typeof loadOrders === "function") loadOrders();
-
-        const banner = document.createElement("div");
-        banner.className = "bg-amber-400 text-slate-950 text-center text-xs font-semibold py-2 px-4 shadow";
-        banner.textContent = "Recruiter Demo Sandbox — Safe In-Memory Mode (Real Store Database Completely Isolated)";
-        document.body.prepend(banner);
-      }
-
-      if (sessionStorage.getItem("ebaysync_auth") === "true") {
-        gate.classList.add("hidden");
-      }
-
-      demoBtn.addEventListener("click", activateIsolatedDemo);
+      demoBtn.addEventListener("click", enterDemoMode);
 
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
         errEl.classList.add("hidden");
         try {
-          const res = await fetch("/auth/login", {
+          const res = await nativeFetch("/auth/login", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ password: input.value }),
+            body: JSON.stringify({ password: input.value })
           });
           if (!res.ok) throw new Error("Incorrect password");
-          sessionStorage.setItem("ebaysync_auth", "true");
-          gate.classList.add("hidden");
-          if (typeof loadProducts === "function") loadProducts();
-          if (typeof loadOrders === "function") loadOrders();
+          enterPrivateMode();
         } catch (err) {
           errEl.textContent = err.message;
           errEl.classList.remove("hidden");
         }
       });
+
+      if (state === "true") {
+        enterPrivateMode();
+      } else if (state === "demo") {
+        enterDemoMode();
+      } else {
+        // Locked: do NOT fetch or display real Supabase products or orders
+        gate.classList.remove("hidden");
+      }
     })();
   </script>
 </body>
