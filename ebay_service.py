@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import Any
+import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape as xml_escape
 
 import httpx
 
@@ -117,7 +120,20 @@ async def _get_or_create_policy_id(
     return create_res.json()[id_key]
 
 
+async def _opt_in_business_policies(client: httpx.AsyncClient, api_base: str) -> None:
+    """Opt in to Business Policy Management before querying /sell/account/v1 policies."""
+    try:
+        await client.post(
+            f"{api_base}/sell/account/v1/program/opt_in",
+            json={"programType": "SELLING_POLICY_MANAGEMENT"},
+        )
+    except httpx.HTTPError:
+        pass
+    await asyncio.sleep(1)
+
+
 async def _get_listing_policies(client: httpx.AsyncClient, api_base: str) -> dict[str, str]:
+    await _opt_in_business_policies(client, api_base)
     fulfillment_id = await _get_or_create_policy_id(
         client,
         api_base,
@@ -228,8 +244,102 @@ async def _create_and_publish_offer(
     return offer_id, listing_id
 
 
+def _is_business_policy_ineligible(exc: EbayApiError) -> bool:
+    """Return True when eBay returns errorId 20403 (not eligible for Business Policy)."""
+    if isinstance(exc.detail, dict):
+        for err in exc.detail.get("errors") or []:
+            if isinstance(err, dict) and str(err.get("errorId")) == "20403":
+                return True
+    return "20403" in str(exc.detail)
+
+
+async def _publish_via_trading_api(
+    user_token: str,
+    api_base: str,
+    sku: str,
+    title: str,
+    description: str,
+    image_url: str,
+    ebay_price: float,
+) -> str:
+    """Fallback to eBay Trading API AddFixedPriceItem XML when Business Policies are unsupported."""
+    valid_image = image_url if image_url.startswith(("https://", "http://")) else FALLBACK_IMAGE_URL
+    safe_title = xml_escape(title[:80].strip())
+    safe_sku = xml_escape(sku)
+    safe_desc = (description or f"<p>{safe_title}</p>").replace("]]>", "]]]]><![CDATA[>")
+    safe_image = xml_escape(valid_image)
+
+    xml_body = f"""<?xml version="1.0" encoding="utf-8"?>
+<AddFixedPriceItemRequest xmlns="urn:ebay:apis:eBLBaseComponents">
+  <Item>
+    <Title>{safe_title}</Title>
+    <Description><![CDATA[{safe_desc}]]></Description>
+    <PrimaryCategory>
+      <CategoryID>{DEFAULT_CATEGORY_ID}</CategoryID>
+    </PrimaryCategory>
+    <StartPrice currencyID="USD">{float(ebay_price):.2f}</StartPrice>
+    <ConditionID>1000</ConditionID>
+    <Country>US</Country>
+    <Currency>USD</Currency>
+    <DispatchTimeMax>3</DispatchTimeMax>
+    <ListingDuration>GTC</ListingDuration>
+    <Quantity>5</Quantity>
+    <Location>New York, NY</Location>
+    <SKU>{safe_sku}</SKU>
+    <PictureDetails>
+      <PictureURL>{safe_image}</PictureURL>
+    </PictureDetails>
+    <ShippingDetails>
+      <ShippingType>Flat</ShippingType>
+      <ShippingServiceOptions>
+        <ShippingServicePriority>1</ShippingServicePriority>
+        <ShippingService>USPSPriority</ShippingService>
+        <ShippingServiceCost currencyID="USD">0.00</ShippingServiceCost>
+      </ShippingServiceOptions>
+    </ShippingDetails>
+    <ReturnPolicy>
+      <ReturnsAcceptedOption>ReturnsAccepted</ReturnsAcceptedOption>
+      <ReturnsWithinOption>Days_30</ReturnsWithinOption>
+      <RefundOption>MoneyBack</RefundOption>
+    </ReturnPolicy>
+  </Item>
+</AddFixedPriceItemRequest>"""
+
+    headers = {
+        "X-EBAY-API-SITEID": "0",
+        "X-EBAY-API-COMPATIBILITY-LEVEL": "1193",
+        "X-EBAY-API-CALL-NAME": "AddFixedPriceItem",
+        "X-EBAY-API-IAF-TOKEN": user_token,
+        "Content-Type": "text/xml",
+    }
+
+    async with httpx.AsyncClient(headers=headers, timeout=20.0) as trading_client:
+        res = await trading_client.post(f"{api_base}/ws/api.dll", content=xml_body.encode("utf-8"))
+
+    if not res.is_success:
+        raise EbayApiError(res.status_code, res.text or f"eBay Trading API returned HTTP {res.status_code}")
+
+    ns = {"e": "urn:ebay:apis:eBLBaseComponents"}
+    try:
+        root = ET.fromstring(res.text)
+    except ET.ParseError as exc:
+        raise EbayApiError(502, f"Invalid XML from eBay Trading API: {exc}") from exc
+
+    ack = (root.findtext("e:Ack", default="", namespaces=ns) or "").strip()
+    item_id = (root.findtext("e:ItemID", default="", namespaces=ns) or "").strip()
+    if ack == "Failure" or not item_id:
+        long_msg = (
+            root.findtext(".//e:Errors/e:LongMessage", default="", namespaces=ns)
+            or root.findtext(".//e:Errors/e:ShortMessage", default="", namespaces=ns)
+            or res.text
+        )
+        raise EbayApiError(400, long_msg.strip())
+
+    return item_id
+
+
 async def publish_product_to_ebay(product: dict[str, Any]) -> dict[str, str]:
-    """Execute the 3-step eBay Inventory & Offer publish flow and return IDs + URL."""
+    """Execute the 3-step eBay Inventory & Offer publish flow with Trading API fallback for 20403."""
     user_token = os.getenv("EBAY_USER_TOKEN", "").strip()
     _ = os.getenv("EBAY_CLIENT_ID", "").strip()
     _ = os.getenv("EBAY_CLIENT_SECRET", "").strip()
@@ -249,11 +359,19 @@ async def publish_product_to_ebay(product: dict[str, Any]) -> dict[str, str]:
         "Content-Type": "application/json",
     }
 
-    async with httpx.AsyncClient(headers=headers, timeout=20.0) as client:
-        await _ensure_merchant_location(client, api_base)
-        await _upsert_inventory_item(client, api_base, sku, title, description, image_url)
-        offer_id, listing_id = await _create_and_publish_offer(
-            client, api_base, sku, description, ebay_price
+    offer_id = ""
+    try:
+        async with httpx.AsyncClient(headers=headers, timeout=20.0) as client:
+            await _ensure_merchant_location(client, api_base)
+            await _upsert_inventory_item(client, api_base, sku, title, description, image_url)
+            offer_id, listing_id = await _create_and_publish_offer(
+                client, api_base, sku, description, ebay_price
+            )
+    except EbayApiError as exc:
+        if not _is_business_policy_ineligible(exc):
+            raise
+        listing_id = await _publish_via_trading_api(
+            user_token, api_base, sku, title, description, image_url, ebay_price
         )
 
     return {
