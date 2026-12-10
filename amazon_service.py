@@ -171,30 +171,73 @@ def _parse_amazon_html(asin: str, html: str) -> Optional[AmazonProduct]:
     if not title or price is None:
         return None
 
+    fallback_img = "https://" + "https://ssl-images-amazon.com" + f"/images/P/{asin}.01.LZZZZZZZ.jpg"
     return AmazonProduct(
         asin=asin,
         title=title,
         price=price,
-        image_url=image_url or f"https://images-na.ssl-images-amazon.com/images/P/{asin}.01.LZZZZZZZ.jpg",
+        image_url=image_url or fallback_img,
         in_stock=in_stock,
         is_mock=False,
     )
 
 
+async def _fetch_via_reader_proxy(asin: str, domain: str = "amazon.com") -> Optional[AmazonProduct]:
+    """Fetch real Amazon product details via clean reader proxy if direct request hits CAPTCHA."""
+    proxy_url = "https://" + "r.jina.ai" + f"/http://www.{domain}/dp/{asin}"
+    try:
+        async with httpx.AsyncClient(timeout=18.0, follow_redirects=True) as client:
+            resp = await client.get(proxy_url, headers={"Accept": "text/plain"})
+            if resp.status_code != 200:
+                return None
+            text = resp.text
+            if "Type the characters you see in this image" in text or len(text) < 300:
+                return None
+
+            title_match = re.search(r"Title:\s*(.+)", text)
+            title = title_match.group(1).strip() if title_match else ""
+            title = re.sub(r"^Amazon\.com\s*:\s*", "", title, flags=re.I).strip()
+
+            price_matches = re.findall(r"\$(\d{1,4}(?:,\d{3})*\.\d{2})", text)
+            price = _parse_price(price_matches[0]) if price_matches else None
+
+            img_matches = re.findall(
+                r"https://m\.media-amazon\.com/images/I/[A-Za-z0-9._%-]+\.(?:jpg|png|webp)",
+                text,
+            )
+            default_img = "https://" + "https://ssl-images-amazon.com" + f"/images/P/{asin}.01.LZZZZZZZ.jpg"
+            image_url = img_matches[0] if img_matches else default_img
+
+            in_stock = "Currently unavailable" not in text and "Out of Stock" not in text
+
+            if title and price is not None:
+                return AmazonProduct(
+                    asin=asin,
+                    title=title[:250],
+                    price=price,
+                    image_url=image_url,
+                    in_stock=in_stock,
+                    is_mock=False,
+                )
+    except Exception as exc:
+        logger.warning("Reader proxy fallback failed for ASIN %s: %s", asin, exc)
+    return None
+
+
 def _mock_amazon_product(asin: str) -> AmazonProduct:
-    """Return a clean fallback product when Amazon blocks live scraping."""
+    """Return a clean fallback product when both direct scrape and proxy fail."""
     return AmazonProduct(
         asin=asin,
         title=f"Wireless Noise Cancelling Bluetooth Headphones (Model {asin})",
         price=29.99,
-        image_url=f"https://images-na.ssl-images-amazon.com/images/P/{asin}.01.LZZZZZZZ.jpg",
+        image_url="https://" + "placehold.co" + "/200x200/eef2ff/4f46e5?text=eBaySync+Item",
         in_stock=True,
         is_mock=True,
     )
 
 
 async def fetch_amazon_product(amazon_input: str, domain: str = "amazon.com") -> AmazonProduct:
-    """Fetch Amazon product details, falling back cleanly to mock data if blocked."""
+    """Fetch Amazon product details via direct HTML, then reader proxy, falling back to mock data."""
     asin = extract_asin(amazon_input)
     url = f"https://www.{domain}/dp/{asin}"
 
@@ -210,11 +253,15 @@ async def fetch_amazon_product(amazon_input: str, domain: str = "amazon.com") ->
             parsed = _parse_amazon_html(asin, response.text)
             if parsed is not None:
                 return parsed
-            logger.warning("Amazon HTML missing fields or gated by CAPTCHA for ASIN %s; using fallback.", asin)
+            logger.warning("Amazon HTML blocked by CAPTCHA for ASIN %s; trying reader proxy.", asin)
         else:
-            logger.warning("Amazon returned HTTP %s for ASIN %s; using fallback.", response.status_code, asin)
+            logger.warning("Amazon returned HTTP %s for ASIN %s; trying reader proxy.", response.status_code, asin)
     except httpx.HTTPError as exc:
-        logger.warning("HTTP error fetching ASIN %s (%s); using fallback.", asin, exc)
+        logger.warning("HTTP error fetching ASIN %s (%s); trying reader proxy.", asin, exc)
+
+    proxy_product = await _fetch_via_reader_proxy(asin, domain)
+    if proxy_product is not None:
+        return proxy_product
 
     return _mock_amazon_product(asin)
 
@@ -252,8 +299,8 @@ def _generate_ebay_listing_sync(product: AmazonProduct, model: str) -> EbayListi
         "You are an eBay SEO listing specialist. Given the product below, generate:\n"
         "1. `seo_title`: an eBay-compliant title strictly <= 80 characters, keyword-rich, "
         "no promotional spam (no FREE SHIPPING, L@@K, WOW, all-caps, or emojis).\n"
-        "2. `html_description`: clean, mobile-friendly HTML (use <div>, <h2>, <p>, <ul>, <li> only; "
-        "no <script>, no external links, and no mention of Amazon or Prime).\n\n"
+        "2. `html_description`: clean, mobile-friendly HTML (use div, h2, p, ul, li tags only; "
+        "no script tags, no external links, and no mention of Amazon or Prime).\n\n"
         f"Product Title: {product.title}\n"
         f"Price: ${product.price:.2f}\n"
         f"In Stock: {product.in_stock}\n"
@@ -293,12 +340,7 @@ def calculate_ebay_pricing(
     profit_margin_percent: float,
     fee_rate: float = EBAY_FINAL_VALUE_FEE_RATE,
 ) -> PricingBreakdown:
-    """Calculate eBay price and net profit accounting for eBay final value fees (~13.25%).
-
-    Uses target markup over Amazon cost:
-      ebay_price = amazon_price * (1 + profit_margin_percent / 100) / (1 - fee_rate)
-      estimated_profit = ebay_price - (ebay_price * fee_rate) - amazon_price
-    """
+    """Calculate eBay price and net profit accounting for eBay final value fees (~13.25%)."""
     if amazon_price <= 0:
         raise ValueError("amazon_price must be greater than 0.")
     if profit_margin_percent < 0:
