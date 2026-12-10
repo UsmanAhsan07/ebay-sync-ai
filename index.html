@@ -568,7 +568,7 @@
                   <img
                     src="${img}"
                     alt="${title}"
-                    onerror="this.src='https://placehold.co/100x100/f1f5f9/64748b?text=Item'"
+                    onerror="this.onerror=null;this.src=makeDemoSvg('Item','box')"
                     class="h-full w-full object-contain"
                   />
                 </div>
@@ -689,7 +689,7 @@
                   <img
                     src="${img}"
                     alt="${title}"
-                    onerror="this.src='https://placehold.co/100x100/f1f5f9/64748b?text=Item'"
+                    onerror="this.onerror=null;this.src=makeDemoSvg('Item','box')"
                     class="h-16 w-16 shrink-0 rounded-xl border border-slate-200 object-contain p-1"
                   />
                   <div class="min-w-0 flex-1">
@@ -1156,6 +1156,17 @@
     const AUTH_KEY = "ebaysync_auth";
     const nativeFetch = window.fetch.bind(window);
 
+    function makeDemoSvg(label, icon) {
+      const safeLabel = String(label || "Product").replace(/[<>&"']/g, "");
+      const icons = {
+        tablet: "<rect x='36' y='20' width='48' height='64' rx='6' fill='none' stroke='%234f46e5' stroke-width='4'/><circle cx='60' cy='76' r='2.5' fill='%234f46e5'/>",
+        headphones: "<path d='M34 62v-6a26 26 0 0 1 52 0v6' fill='none' stroke='%234f46e5' stroke-width='4' stroke-linecap='round'/><rect x='28' y='58' width='12' height='22' rx='5' fill='%234f46e5'/><rect x='80' y='58' width='12' height='22' rx='5' fill='%234f46e5'/>",
+        box: "<path d='M60 22 90 37v34L60 86 30 71V37z' fill='none' stroke='%234f46e5' stroke-width='4' stroke-linejoin='round'/><path d='M30 37l30 15 30-15M60 52v34' fill='none' stroke='%234f46e5' stroke-width='3.5'/>"
+      };
+      const shape = icons[icon] || icons.box;
+      return `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'><rect width='120' height='120' rx='16' fill='%23eef2ff'/>${shape}<text x='60' y='105' text-anchor='middle' font-family='Inter,Arial,sans-serif' font-size='11' font-weight='700' fill='%23312e81'>${encodeURIComponent(safeLabel)}</text></svg>`;
+    }
+
     function createDemoSandbox() {
       let demoProducts = [
         {
@@ -1163,7 +1174,7 @@
           amazon_title: "Apple iPad (9th Generation) 10.2-Inch Display 64GB Space Gray",
           ebay_title: "Apple iPad 9th Gen 10.2\" 64GB Wi-Fi Space Gray Tablet - Brand New",
           html_description: "<p>Brand new Apple iPad 9th Generation with 10.2-inch Retina display.</p>",
-          image_url: "https://placehold.co/200x200/eef2ff/4f46e5?text=iPad+9th+Gen",
+          image_url: makeDemoSvg("iPad 9th Gen", "tablet"),
           amazon_price: 249.00,
           ebay_price: 329.99,
           profit_margin_percent: 15,
@@ -1178,7 +1189,7 @@
           amazon_title: "Sony WH-1000XM5 Wireless Noise Canceling Headphones Black",
           ebay_title: "Sony WH-1000XM5 Wireless Noise Canceling Over-Ear Headphones - Black",
           html_description: "<p>Industry-leading noise cancellation with 30-hour battery life.</p>",
-          image_url: "https://placehold.co/200x200/eef2ff/4f46e5?text=Sony+XM5",
+          image_url: makeDemoSvg("Sony XM5", "headphones"),
           amazon_price: 328.00,
           ebay_price: 429.99,
           profit_margin_percent: 14,
@@ -1257,7 +1268,9 @@
             amazon_title: prev.product.title,
             ebay_title: prev.listing.seo_title,
             html_description: prev.listing.html_description,
-            image_url: prev.product.image_url,
+            image_url: prev.product.is_mock || !prev.product.image_url
+              ? makeDemoSvg(prev.product.asin, "box")
+              : prev.product.image_url,
             amazon_price: prev.pricing.amazon_price,
             ebay_price: prev.pricing.ebay_price,
             profit_margin_percent: prev.pricing.profit_margin_percent,
