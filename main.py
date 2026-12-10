@@ -26,6 +26,7 @@ from amazon_service import (
     extract_asin,
     fetch_amazon_product,
 )
+from ebay_service import EbayApiError, publish_product_to_ebay
 
 load_dotenv()
 
@@ -421,24 +422,48 @@ async def publish_product(asin: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=f"Product {normalized_asin} not found.")
 
     row = existing.data[0]
-    ebay_client_id = os.getenv("EBAY_CLIENT_ID", "").strip()
-    ebay_item_id = row.get("ebay_item_id") or f"EBAY-{random.randint(1000000000, 9999999999)}"
+    try:
+        ebay_result = await publish_product_to_ebay(row)
+    except EbayApiError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
-    updates = {
+    base_updates = {
         "is_published": True,
-        "ebay_item_id": ebay_item_id,
+        "ebay_item_id": ebay_result["listing_id"],
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
-    updated = await asyncio.to_thread(
-        lambda: _run_supabase(
+    updates_with_offer = {**base_updates, "ebay_offer_id": ebay_result["offer_id"]}
+
+    try:
+        updated = await asyncio.to_thread(
             lambda: supabase.table(PRODUCTS_TABLE)
-            .update(updates)
+            .update(updates_with_offer)
             .eq("asin", normalized_asin)
             .execute()
         )
-    )
-    saved = updated.data[0] if updated.data else {**row, **updates}
-    return {"product": saved, "mode": "live" if ebay_client_id else "sandbox"}
+    except Exception as exc:
+        if "ebay_offer_id" in str(exc):
+            updated = await asyncio.to_thread(
+                lambda: _run_supabase(
+                    lambda: supabase.table(PRODUCTS_TABLE)
+                    .update(base_updates)
+                    .eq("asin", normalized_asin)
+                    .execute()
+                )
+            )
+        else:
+            raise HTTPException(status_code=502, detail=f"Supabase error: {exc}") from exc
+
+    saved = updated.data[0] if updated.data else {**row, **base_updates}
+    saved.setdefault("ebay_offer_id", ebay_result["offer_id"])
+    saved["ebay_listing_url"] = ebay_result["listing_url"]
+    return {
+        "product": saved,
+        "mode": ebay_result["mode"],
+        "listing_id": ebay_result["listing_id"],
+        "offer_id": ebay_result["offer_id"],
+        "listing_url": ebay_result["listing_url"],
+    }
 
 
 @app.get("/orders")

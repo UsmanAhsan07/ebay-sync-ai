@@ -632,7 +632,7 @@
                   <div>${stockBadgeHtml(item.in_stock, item.is_mock)}</div>
                   ${
                     item.is_published
-                      ? `<span class="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-600/20">Live on eBay · ${escapeHtml(item.ebay_item_id || "")}</span>`
+                      ? `<a href="${escapeHtml(item.ebay_listing_url || `https://sandbox.ebay.com/itm/${item.ebay_item_id || ""}`)}" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-600/20 hover:bg-indigo-100">Live on eBay · ${escapeHtml(item.ebay_item_id || "")} &nearr;</a>`
                       : ""
                   }
                 </div>
@@ -720,7 +720,7 @@
               <div class="mt-4 flex flex-wrap items-center gap-2">
                 ${
                   item.is_published
-                    ? `<span class="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-600/20">Live on eBay · ${escapeHtml(item.ebay_item_id || "")}</span>`
+                    ? `<a href="${escapeHtml(item.ebay_listing_url || `https://sandbox.ebay.com/itm/${item.ebay_item_id || ""}`)}" target="_blank" rel="noreferrer" class="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-600/20 hover:bg-indigo-100">Live on eBay · ${escapeHtml(item.ebay_item_id || "")} &nearr;</a>`
                     : `<button
                         type="button"
                         ${isBusy ? "disabled" : ""}
@@ -978,7 +978,12 @@
           method: "POST",
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `Failed to publish ${asin}.`);
+        if (!res.ok) {
+          const errMsg = typeof data.detail === "string"
+            ? data.detail
+            : JSON.stringify(data.detail || data);
+          throw new Error(`HTTP ${res.status}: ${errMsg}`);
+        }
 
         const idx = trackedProducts.findIndex((p) => p.asin === asin);
         if (idx !== -1) trackedProducts[idx] = data.product;
