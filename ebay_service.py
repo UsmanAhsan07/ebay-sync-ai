@@ -5,13 +5,15 @@ from __future__ import annotations
 import asyncio
 import os
 from typing import Any
+from urllib.parse import quote
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
 
 import httpx
 
 DEFAULT_WAREHOUSE_KEY = "default_us_warehouse"
-DEFAULT_CATEGORY_ID = "175672"
+DEFAULT_CATEGORY_ID = "112529"
+TABLET_FALLBACK_CATEGORY_ID = "171485"
 FALLBACK_IMAGE_URL = "https://ir.ebaystatic.com/pictures/aw/pics/s_1x2.gif"
 
 
@@ -197,21 +199,51 @@ async def _get_listing_policies(client: httpx.AsyncClient, api_base: str) -> dic
     }
 
 
+def _fallback_leaf_category_id(title: str) -> str:
+    lowered = title.lower()
+    if "tablet" in lowered or "ipad" in lowered or "ebook" in lowered:
+        return TABLET_FALLBACK_CATEGORY_ID
+    return DEFAULT_CATEGORY_ID
+
+
+async def _resolve_leaf_category_id(
+    client: httpx.AsyncClient,
+    api_base: str,
+    title: str,
+) -> str:
+    """Fetch a guaranteed leaf category ID from eBay Taxonomy API, with leaf fallback."""
+    query = quote(title[:60].strip() or "electronics")
+    url = f"{api_base}/commerce/taxonomy/v1/category_tree/0/get_category_suggestions?q={query}"
+    try:
+        res = await client.get(url)
+        if res.is_success:
+            suggestions = res.json().get("categorySuggestions") or []
+            if suggestions:
+                cat_id = (suggestions[0].get("category") or {}).get("categoryId")
+                if cat_id:
+                    return str(cat_id)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        pass
+    return _fallback_leaf_category_id(title)
+
+
 async def _create_and_publish_offer(
     client: httpx.AsyncClient,
     api_base: str,
     sku: str,
+    title: str,
     description: str,
     ebay_price: float,
+    category_id: str,
 ) -> tuple[str, str]:
-    """Step C: Create/update offer for SKU and publish it to obtain listingId."""
+    """Step C: Create/update offer for SKU with a valid leaf category and publish it."""
     policies = await _get_listing_policies(client, api_base)
     offer_payload = {
         "sku": sku,
         "marketplaceId": "EBAY_US",
         "format": "FIXED_PRICE",
         "availableQuantity": 5,
-        "categoryId": DEFAULT_CATEGORY_ID,
+        "categoryId": category_id,
         "listingDescription": description,
         "pricingSummary": {
             "price": {
@@ -261,6 +293,7 @@ async def _publish_via_trading_api(
     description: str,
     image_url: str,
     ebay_price: float,
+    category_id: str,
 ) -> str:
     """Fallback to eBay Trading API AddFixedPriceItem XML when Business Policies are unsupported."""
     valid_image = image_url if image_url.startswith(("https://", "http://")) else FALLBACK_IMAGE_URL
@@ -275,7 +308,7 @@ async def _publish_via_trading_api(
     <Title>{safe_title}</Title>
     <Description><![CDATA[{safe_desc}]]></Description>
     <PrimaryCategory>
-      <CategoryID>{DEFAULT_CATEGORY_ID}</CategoryID>
+      <CategoryID>{xml_escape(category_id)}</CategoryID>
     </PrimaryCategory>
     <StartPrice currencyID="USD">{float(ebay_price):.2f}</StartPrice>
     <ConditionID>1000</ConditionID>
@@ -360,18 +393,20 @@ async def publish_product_to_ebay(product: dict[str, Any]) -> dict[str, str]:
     }
 
     offer_id = ""
+    category_id = _fallback_leaf_category_id(title)
     try:
         async with httpx.AsyncClient(headers=headers, timeout=20.0) as client:
+            category_id = await _resolve_leaf_category_id(client, api_base, title)
             await _ensure_merchant_location(client, api_base)
             await _upsert_inventory_item(client, api_base, sku, title, description, image_url)
             offer_id, listing_id = await _create_and_publish_offer(
-                client, api_base, sku, description, ebay_price
+                client, api_base, sku, title, description, ebay_price, category_id
             )
     except EbayApiError as exc:
         if not _is_business_policy_ineligible(exc):
             raise
         listing_id = await _publish_via_trading_api(
-            user_token, api_base, sku, title, description, image_url, ebay_price
+            user_token, api_base, sku, title, description, image_url, ebay_price, category_id
         )
 
     return {
