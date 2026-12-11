@@ -25,11 +25,8 @@ APP_SETTINGS_TABLE = "app_settings"
 EBAY_TOKEN_KEY = "ebay_oauth_tokens"
 
 EBAY_OAUTH_SCOPES = (
-    "https://api.ebay.com/oauth/api_scope",
     "https://api.ebay.com/oauth/api_scope/sell.inventory",
     "https://api.ebay.com/oauth/api_scope/sell.account",
-    "https://api.ebay.com/oauth/api_scope/sell.fulfillment",
-    "https://api.ebay.com/oauth/api_scope/commerce.identity.readonly",
 )
 
 _token_cache: dict[str, Any] = {}
