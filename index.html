@@ -441,8 +441,14 @@
       }, 2400);
     }
 
-    function showError(message) {
-      document.getElementById("error-banner-text").textContent = message;
+    function formatError(err) {
+      return typeof err === "string"
+        ? err
+        : (err?.detail || err?.message || JSON.stringify(err) || "An unexpected error occurred.");
+    }
+
+    function showError(err) {
+      document.getElementById("error-banner-text").textContent = formatError(err);
       document.getElementById("error-banner").classList.remove("hidden");
     }
 
@@ -765,12 +771,12 @@
       try {
         const res = await fetch("/products");
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Failed to load inventory.");
+        if (!res.ok) throw new Error(formatError(data.detail || "Failed to load inventory."));
         trackedProducts = data.products || [];
         renderInventory();
       } catch (err) {
         document.getElementById("inventory-loading").classList.add("hidden");
-        showError(err.message);
+        showError(err);
         renderInventory();
       }
     }
@@ -794,13 +800,13 @@
           }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Failed to import product.");
+        if (!res.ok) throw new Error(formatError(data.detail || "Failed to import product."));
 
         document.getElementById("amazon-input").value = "";
         showToast(`Imported & AI-optimized ${data.product.asin}`);
         await loadProducts();
       } catch (err) {
-        showError(err.message);
+        showError(err);
       } finally {
         setImportLoading(false);
       }
@@ -815,13 +821,13 @@
           method: "POST",
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `Failed to re-check ${asin}.`);
+        if (!res.ok) throw new Error(formatError(data.detail || `Failed to re-check ${asin}.`));
 
         const idx = trackedProducts.findIndex((p) => p.asin === asin);
         if (idx !== -1) trackedProducts[idx] = data.product;
         showToast(`Updated price & stock for ${asin}`);
       } catch (err) {
-        showError(err.message);
+        showError(err);
       } finally {
         busyAsins.delete(asin);
         renderInventory();
@@ -837,12 +843,12 @@
           method: "DELETE",
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `Failed to delete ${asin}.`);
+        if (!res.ok) throw new Error(formatError(data.detail || `Failed to delete ${asin}.`));
 
         trackedProducts = trackedProducts.filter((p) => p.asin !== asin);
         showToast(`Removed ${asin} from inventory`);
       } catch (err) {
-        showError(err.message);
+        showError(err);
       } finally {
         busyAsins.delete(asin);
         renderInventory();
@@ -932,13 +938,13 @@
       try {
         const res = await fetch("/repricer/logs");
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Failed to load repricer logs.");
+        if (!res.ok) throw new Error(formatError(data.detail || "Failed to load repricer logs."));
         repricerLogs = data.logs || [];
         updateRepricerStatusBadge(data.scheduler_running, data.interval_minutes);
         renderRepricerLogs();
       } catch (err) {
         document.getElementById("logs-loading").classList.add("hidden");
-        showError(err.message);
+        showError(err);
         renderRepricerLogs();
       }
     }
@@ -955,13 +961,13 @@
       try {
         const res = await fetch("/repricer/run-now", { method: "POST" });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Failed to run repricer.");
+        if (!res.ok) throw new Error(formatError(data.detail || "Failed to run repricer."));
 
         updateRepricerStatusBadge(data.scheduler_running, data.interval_minutes);
         showToast(`Repricer checked ${data.checked} item(s), ${data.updated} updated`);
         await Promise.all([loadProducts(), loadRepricerLogs()]);
       } catch (err) {
-        showError(err.message);
+        showError(err);
       } finally {
         btn.disabled = false;
         spinner.classList.add("hidden");
@@ -989,7 +995,7 @@
         if (idx !== -1) trackedProducts[idx] = data.product;
         showToast(`Published ${asin} to eBay (${data.product.ebay_item_id})`);
       } catch (err) {
-        showError(err.message);
+        showError(err);
       } finally {
         busyAsins.delete(asin);
         renderInventory();
@@ -1107,12 +1113,12 @@
       try {
         const res = await fetch("/orders");
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Failed to load orders.");
+        if (!res.ok) throw new Error(formatError(data.detail || "Failed to load orders."));
         ebayOrders = data.orders || [];
         renderOrders();
       } catch (err) {
         document.getElementById("orders-loading").classList.add("hidden");
-        showError(err.message);
+        showError(err);
         renderOrders();
       }
     }
@@ -1126,12 +1132,12 @@
       try {
         const res = await fetch("/api/orders/sync", { method: "POST" });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Failed to sync eBay orders.");
+        if (!res.ok) throw new Error(formatError(data.detail || "Failed to sync eBay orders."));
         ebayOrders = data.orders || [];
         renderOrders();
         showToast(`Synced ${ebayOrders.length} live eBay order${ebayOrders.length === 1 ? "" : "s"}`);
       } catch (err) {
-        showError(err.message);
+        showError(err);
       } finally {
         btn.disabled = false;
         label.textContent = "Sync eBay Orders";
@@ -1147,11 +1153,11 @@
       try {
         const res = await fetch("/orders/simulate", { method: "POST" });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Failed to simulate order.");
+        if (!res.ok) throw new Error(formatError(data.detail || "Failed to simulate order."));
         showToast(`Simulated order ${data.order.order_number}`);
         await loadOrders();
       } catch (err) {
-        showError(err.message);
+        showError(err);
       } finally {
         btn.disabled = false;
         label.textContent = "+ Simulate eBay Order";
@@ -1180,12 +1186,12 @@
           body: fulfillmentOptions ? JSON.stringify(fulfillmentOptions) : undefined,
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Failed to fulfill order.");
+        if (!res.ok) throw new Error(formatError(data.detail || "Failed to fulfill order."));
         const idx = ebayOrders.findIndex((o) => String(o.id) === String(orderId));
         if (idx !== -1) ebayOrders[idx] = data.order;
         showToast(`Order fulfilled · Tracking ${data.order.tracking_number}`);
       } catch (err) {
-        showError(err.message);
+        showError(err);
       } finally {
         busyOrders.delete(String(orderId));
         renderOrders();
@@ -1516,7 +1522,7 @@
           if (!res.ok) throw new Error("Incorrect password");
           enterPrivateMode();
         } catch (err) {
-          errEl.textContent = err.message;
+          errEl.textContent = formatError(err);
           errEl.classList.remove("hidden");
         }
       });

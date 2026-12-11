@@ -169,6 +169,8 @@ async def exchange_ebay_code(code: str, supabase: Optional[Any] = None) -> dict[
         "access_token": data["access_token"],
         "refresh_token": data.get("refresh_token", ""),
         "expires_at": time.time() + int(data.get("expires_in", 7200)),
+        "scope": " ".join(EBAY_OAUTH_SCOPES),
+        "scopes": " ".join(EBAY_OAUTH_SCOPES),
     }
     await _save_stored_tokens(tokens, supabase=supabase)
     return tokens
@@ -178,6 +180,14 @@ async def _refresh_access_token(refresh_token: str, supabase: Optional[Any] = No
     """Refresh eBay access_token using refresh_token and persist updated token."""
     client_id, client_secret, _ = _get_oauth_credentials(require_runame=False)
     _, api_base, _ = get_ebay_config()
+    stored = await _read_stored_tokens(supabase=supabase)
+    scope = str(
+        stored.get("scope")
+        or stored.get("scopes")
+        or os.getenv("EBAY_OAUTH_SCOPES", "").strip()
+        or os.getenv("EBAY_REFRESH_SCOPE", "").strip()
+        or "https://ebay.com https://ebay.com"
+    ).strip()
     headers = {
         "Authorization": _basic_auth_header(client_id, client_secret),
         "Content-Type": "application/x-www-form-urlencoded",
@@ -185,7 +195,7 @@ async def _refresh_access_token(refresh_token: str, supabase: Optional[Any] = No
     form = {
         "grant_type": "refresh_token",
         "refresh_token": refresh_token,
-        "scope": " ".join(EBAY_OAUTH_SCOPES),
+        "scope": scope,
     }
     async with httpx.AsyncClient(headers=headers, timeout=20.0) as client:
         res = await client.post(f"{api_base}/identity/v1/oauth2/token", data=form)
@@ -196,20 +206,35 @@ async def _refresh_access_token(refresh_token: str, supabase: Optional[Any] = No
         "access_token": data["access_token"],
         "refresh_token": data.get("refresh_token") or refresh_token,
         "expires_at": time.time() + int(data.get("expires_in", 7200)),
+        "scope": scope,
+        "scopes": scope,
     }
     await _save_stored_tokens(tokens, supabase=supabase)
     return tokens["access_token"]
 
 
+async def _force_refresh_access_token(supabase: Optional[Any] = None) -> str:
+    """Always prefer the persisted/environment refresh_token over a stale user token."""
+    stored = await _read_stored_tokens(supabase=supabase)
+    refresh_token = str(stored.get("refresh_token") or "").strip()
+    if not refresh_token:
+        refresh_token = os.getenv("EBAY_REFRESH_TOKEN", "").strip()
+    if not refresh_token:
+        raise EbayApiError(400, "No eBay refresh_token is configured.")
+    return await _refresh_access_token(refresh_token, supabase=supabase)
+
+
 async def get_valid_ebay_token(supabase: Optional[Any] = None) -> str:
-    """Return a valid eBay access token, auto-refreshing if expired or falling back to EBAY_USER_TOKEN."""
+    """Return a valid eBay access token, refreshing persisted credentials first."""
     stored = await _read_stored_tokens(supabase=supabase)
     access_token = str(stored.get("access_token") or "").strip()
     expires_at = float(stored.get("expires_at") or 0.0)
     if access_token and time.time() < expires_at - 300:
         return access_token
 
-    refresh_token = str(stored.get("refresh_token") or os.getenv("EBAY_REFRESH_TOKEN", "")).strip()
+    refresh_token = str(stored.get("refresh_token") or "").strip()
+    if not refresh_token:
+        refresh_token = os.getenv("EBAY_REFRESH_TOKEN", "").strip()
     if refresh_token:
         return await _refresh_access_token(refresh_token, supabase=supabase)
 
@@ -231,7 +256,10 @@ async def fetch_ebay_orders(supabase: Optional[Any] = None) -> list[dict[str, An
     }
 
     async with httpx.AsyncClient(headers=headers, timeout=20.0) as client:
-        response = await client.get(
+        response = await _ebay_rest_request(
+            client,
+            supabase,
+            "GET",
             f"{api_base}/sell/fulfillment/v1/order",
             params={"limit": 20},
         )
@@ -270,7 +298,10 @@ async def upload_ebay_tracking(
     }
 
     async with httpx.AsyncClient(headers=headers, timeout=20.0) as client:
-        response = await client.post(
+        response = await _ebay_rest_request(
+            client,
+            supabase,
+            "POST",
             f"{api_base}/sell/fulfillment/v1/order/{quote(order_id, safe='')}/shipping_fulfillment",
             json=payload,
         )
@@ -295,6 +326,36 @@ def _extract_error_detail(response: httpx.Response) -> Any:
 def _raise_if_error(response: httpx.Response) -> None:
     if not response.is_success:
         raise EbayApiError(response.status_code, _extract_error_detail(response))
+
+
+def _is_invalid_access_token_detail(detail: Any) -> bool:
+    text = str(detail).lower()
+    if "invalid access token" in text or "errorid" in text and "1001" in text:
+        return True
+    if isinstance(detail, dict):
+        for err in detail.get("errors") or []:
+            if isinstance(err, dict):
+                if str(err.get("errorId")) == "1001":
+                    return True
+                if "invalid access token" in str(err.get("message") or "").lower():
+                    return True
+    return False
+
+
+async def _ebay_rest_request(
+    client: httpx.AsyncClient,
+    supabase: Optional[Any],
+    method: str,
+    url: str,
+    **kwargs: Any,
+) -> httpx.Response:
+    """Execute an eBay REST request and force-refresh/retry once on Invalid access token."""
+    response = await client.request(method, url, **kwargs)
+    if response.status_code == 401:
+        new_token = await _force_refresh_access_token(supabase=supabase)
+        client.headers["Authorization"] = f"Bearer {new_token}"
+        response = await client.request(method, url, **kwargs)
+    return response
 
 
 async def _ensure_merchant_location(client: httpx.AsyncClient, api_base: str) -> None:
@@ -697,8 +758,6 @@ async def publish_product_to_ebay(
     supabase: Optional[Any] = None,
 ) -> dict[str, str]:
     """Execute the 3-step eBay Inventory & Offer publish flow with Trading API fallback for 20403."""
-    user_token = await get_valid_ebay_token(supabase=supabase)
-
     ebay_env, api_base, web_base = get_ebay_config()
     sku = str(product["asin"]).strip().upper()
     title = str(product.get("ebay_title") or product.get("amazon_title") or sku)
@@ -706,15 +765,16 @@ async def publish_product_to_ebay(
     image_url = str(product.get("image_url") or "")
     ebay_price = float(product.get("ebay_price") or 0.0)
 
-    headers = {
-        "Authorization": f"Bearer {user_token}",
-        "Content-Language": "en-US",
-        "Content-Type": "application/json",
-    }
-
     offer_id = ""
     category_id = DEFAULT_CATEGORY_ID
-    try:
+
+    async def publish_once(user_token: str) -> str:
+        nonlocal offer_id, category_id
+        headers = {
+            "Authorization": f"Bearer {user_token}",
+            "Content-Language": "en-US",
+            "Content-Type": "application/json",
+        }
         async with httpx.AsyncClient(headers=headers, timeout=20.0) as client:
             category_id = await _resolve_leaf_category_id(client, api_base, title)
             aspects = await _fetch_category_aspects(client, api_base, category_id)
@@ -728,12 +788,29 @@ async def publish_product_to_ebay(
             listing_id = await _publish_offer_with_aspect_retry(
                 client, api_base, sku, title, description, image_url, aspects, offer_id
             )
+        return listing_id
+
+    user_token = await get_valid_ebay_token(supabase=supabase)
+    try:
+        listing_id = await publish_once(user_token)
     except EbayApiError as exc:
-        if not _is_business_policy_ineligible(exc):
+        if exc.status_code == 401:
+            user_token = await _force_refresh_access_token(supabase=supabase)
+            try:
+                listing_id = await publish_once(user_token)
+            except EbayApiError as retry_exc:
+                if _is_business_policy_ineligible(retry_exc):
+                    listing_id = await _publish_via_trading_api(
+                        user_token, api_base, sku, title, description, image_url, ebay_price, category_id
+                    )
+                else:
+                    raise
+        elif not _is_business_policy_ineligible(exc):
             raise
-        listing_id = await _publish_via_trading_api(
-            user_token, api_base, sku, title, description, image_url, ebay_price, category_id
-        )
+        else:
+            listing_id = await _publish_via_trading_api(
+                user_token, api_base, sku, title, description, image_url, ebay_price, category_id
+            )
 
     return {
         "mode": ebay_env,
@@ -764,7 +841,12 @@ async def sync_ebay_listing_price_and_stock(
         "Content-Type": "application/json",
     }
     async with httpx.AsyncClient(headers=headers, timeout=20.0) as client:
-        offer_res = await client.get(f"{api_base}/sell/inventory/v1/offer/{offer_id}")
+        offer_res = await _ebay_rest_request(
+            client,
+            supabase,
+            "GET",
+            f"{api_base}/sell/inventory/v1/offer/{offer_id}",
+        )
         _raise_if_error(offer_res)
         offer_data = offer_res.json()
         offer_data["availableQuantity"] = quantity
@@ -772,7 +854,10 @@ async def sync_ebay_listing_price_and_stock(
             "value": f"{ebay_price:.2f}",
             "currency": "USD",
         }
-        upd_res = await client.put(
+        upd_res = await _ebay_rest_request(
+            client,
+            supabase,
+            "PUT",
             f"{api_base}/sell/inventory/v1/offer/{offer_id}",
             json=offer_data,
         )

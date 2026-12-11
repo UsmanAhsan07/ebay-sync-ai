@@ -559,6 +559,13 @@ async def sync_live_orders() -> dict[str, list[dict[str, Any]]]:
     try:
         live_orders = await fetch_ebay_orders(supabase=supabase)
     except EbayApiError as exc:
+        if exc.status_code in {401, 403}:
+            existing_res = await asyncio.to_thread(
+                lambda: _run_supabase(
+                    lambda: supabase.table(ORDERS_TABLE).select("*").execute()
+                )
+            )
+            return {"orders": existing_res.data or []}
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"eBay Fulfillment API error: {exc}") from exc
