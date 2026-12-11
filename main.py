@@ -30,8 +30,10 @@ from ebay_service import (
     EbayApiError,
     build_ebay_authorize_url,
     exchange_ebay_code,
+    fetch_ebay_orders,
     publish_product_to_ebay,
     sync_ebay_listing_price_and_stock,
+    upload_ebay_tracking,
 )
 
 load_dotenv()
@@ -41,7 +43,7 @@ logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent
 PRODUCTS_TABLE = "products"
 PRICE_LOGS_TABLE = "price_logs"
-ORDERS_TABLE = "ebay_orders"
+ORDERS_TABLE = "orders"
 REPRICER_INTERVAL_MINUTES = 15
 
 SAMPLE_BUYERS = (
@@ -480,16 +482,139 @@ async def publish_product(asin: str) -> dict[str, Any]:
 
 @app.get("/orders")
 async def list_orders() -> dict[str, list[dict[str, Any]]]:
+    return await sync_live_orders()
+
+
+def _format_ship_address(ship_to: dict[str, Any]) -> str:
+    contact = ship_to.get("contactAddress") or {}
+    parts = [
+        contact.get("addressLine1"),
+        contact.get("addressLine2"),
+        contact.get("city"),
+        contact.get("stateOrProvince"),
+        contact.get("postalCode"),
+        contact.get("countryCode"),
+    ]
+    return ", ".join(str(part).strip() for part in parts if str(part or "").strip())
+
+
+def _parse_live_ebay_order(order: dict[str, Any], products: list[dict[str, Any]]) -> dict[str, Any]:
+    line_items = order.get("lineItems") or []
+    line_item = line_items[0] if line_items else {}
+    sku = str(line_item.get("sku") or "").strip()
+    title = str(line_item.get("title") or "").strip()
+
+    instructions = order.get("fulfillmentStartInstructions") or []
+    shipping_step = (instructions[0].get("shippingStep") or {}) if instructions else {}
+    ship_to = shipping_step.get("shipTo") or {}
+    buyer_name = str(ship_to.get("fullName") or "").strip()
+    shipping_address = _format_ship_address(ship_to)
+
+    try:
+        sale_price = float((order.get("pricingSummary") or {}).get("total", {}).get("value") or 0)
+    except (TypeError, ValueError):
+        sale_price = 0.0
+
+    product = next(
+        (
+            row for row in products
+            if str(row.get("asin") or "").strip().upper() == sku.upper()
+            or str(row.get("sku") or "").strip().upper() == sku.upper()
+        ),
+        {},
+    )
+    amazon_cost = round(float(product.get("amazon_price") or 0), 2)
+    net_profit = round(sale_price - amazon_cost, 2)
+
+    return {
+        "order_number": str(order.get("orderId") or "").strip(),
+        "ebay_order_id": str(order.get("orderId") or "").strip(),
+        "asin": sku,
+        "sku": sku,
+        "product_title": title,
+        "buyer_name": buyer_name,
+        "shipping_address": shipping_address,
+        "sale_price": round(sale_price, 2),
+        "amazon_cost": amazon_cost,
+        "amz_cost": amazon_cost,
+        "net_profit": net_profit,
+        "status": (
+            "Shipped & Synced"
+            if order.get("orderFulfillmentStatus") == "FULFILLED"
+            else "Pending Fulfillment"
+        ),
+        "tracking_number": None,
+        "line_item_id": str(line_item.get("lineItemId") or "").strip(),
+        "quantity": max(
+            1,
+            int(line_item.get("quantity") or 1)
+            if str(line_item.get("quantity") or "").strip().isdigit()
+            else 1,
+        ),
+    }
+
+
+async def sync_live_orders() -> dict[str, list[dict[str, Any]]]:
     supabase = _get_supabase()
-    response = await asyncio.to_thread(
+    try:
+        live_orders = await fetch_ebay_orders(supabase=supabase)
+    except EbayApiError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"eBay Fulfillment API error: {exc}") from exc
+
+    products_res = await asyncio.to_thread(
         lambda: _run_supabase(
-            lambda: supabase.table(ORDERS_TABLE)
-            .select("*")
-            .order("created_at", desc=True)
-            .execute()
+            lambda: supabase.table(PRODUCTS_TABLE).select("*").execute()
         )
     )
-    return {"orders": response.data or []}
+    products = products_res.data or []
+
+    saved_orders: list[dict[str, Any]] = []
+    for live_order in live_orders:
+        record = _parse_live_ebay_order(live_order, products)
+        if not record["ebay_order_id"]:
+            continue
+
+        existing_res = await asyncio.to_thread(
+            lambda record=record: _run_supabase(
+                lambda: supabase.table(ORDERS_TABLE)
+                .select("*")
+                .eq("order_number", record["order_number"])
+                .limit(1)
+                .execute()
+            )
+        )
+        existing = (existing_res.data or [{}])[0]
+        if existing:
+            record["tracking_number"] = existing.get("tracking_number")
+            if existing.get("status") == "Shipped & Synced":
+                record["status"] = "Shipped & Synced"
+
+            updated = await asyncio.to_thread(
+                lambda record=record: _run_supabase(
+                    lambda: supabase.table(ORDERS_TABLE)
+                    .update(record)
+                    .eq("order_number", record["order_number"])
+                    .execute()
+                )
+            )
+            saved = updated.data[0] if updated.data else {**existing, **record}
+        else:
+            inserted = await asyncio.to_thread(
+                lambda record=record: _run_supabase(
+                    lambda: supabase.table(ORDERS_TABLE).insert(record).execute()
+                )
+            )
+            saved = inserted.data[0] if inserted.data else record
+        saved_orders.append(saved)
+
+    return {"orders": saved_orders}
+
+
+@app.post("/api/orders/sync")
+async def sync_orders_endpoint() -> dict[str, list[dict[str, Any]]]:
+    return await sync_live_orders()
 
 
 @app.post("/orders/simulate")
@@ -537,22 +662,91 @@ async def simulate_order() -> dict[str, Any]:
 
 
 @app.post("/orders/{order_id}/fulfill")
-async def fulfill_order(order_id: str) -> dict[str, Any]:
+async def fulfill_order(order_id: str, payload: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     supabase = _get_supabase()
-    tracking_number = f"AMZ-TRK-{random.randint(10000000, 99999999)}"
+    payload = payload or {}
+    tracking_number = str(payload.get("tracking_number") or "").strip()
+    carrier_code = str(payload.get("carrier_code") or payload.get("shippingCarrierCode") or "AMAZON").strip().upper()
+
+    if not tracking_number:
+        raise HTTPException(status_code=400, detail="A real carrier tracking number is required.")
+    if carrier_code not in {"USPS", "UPS", "FEDEX", "AMAZON"}:
+        raise HTTPException(status_code=400, detail="Carrier code must be USPS, UPS, FEDEX, or AMAZON.")
+
+    existing_res = await asyncio.to_thread(
+        lambda: _run_supabase(
+            lambda: supabase.table(ORDERS_TABLE).select("*").eq("id", order_id).limit(1).execute()
+        )
+    )
+    if not existing_res.data:
+        existing_res = await asyncio.to_thread(
+            lambda: _run_supabase(
+                lambda: supabase.table(ORDERS_TABLE).select("*").eq("order_number", order_id).limit(1).execute()
+            )
+        )
+    if not existing_res.data:
+        existing_res = await asyncio.to_thread(
+            lambda: _run_supabase(
+                lambda: supabase.table(ORDERS_TABLE).select("*").eq("ebay_order_id", order_id).limit(1).execute()
+            )
+        )
+    existing = (existing_res.data or [{}])[0]
+    if not existing:
+        raise HTTPException(status_code=404, detail=f"Order {order_id} not found.")
+
+    ebay_order_id = str(existing.get("ebay_order_id") or existing.get("order_number") or order_id).strip()
+    line_item_id = str(existing.get("line_item_id") or "").strip()
+    if not line_item_id:
+        try:
+            live_orders = await fetch_ebay_orders(supabase=supabase)
+            live_order = next(
+                (row for row in live_orders if str(row.get("orderId") or "") == ebay_order_id),
+                {},
+            )
+            line_items = live_order.get("lineItems") or []
+            line_item_id = str((line_items[0] if line_items else {}).get("lineItemId") or "").strip()
+        except EbayApiError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    if not line_item_id:
+        raise HTTPException(status_code=400, detail="This eBay order does not include a lineItemId.")
+
+    try:
+        quantity = max(1, int(existing.get("quantity") or 1))
+    except (TypeError, ValueError):
+        quantity = 1
+    try:
+        await upload_ebay_tracking(
+            ebay_order_id,
+            line_item_id,
+            quantity,
+            tracking_number,
+            carrier_code,
+            supabase=supabase,
+        )
+    except EbayApiError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"eBay tracking upload failed: {exc}") from exc
+
     updates = {
         "status": "Shipped & Synced",
         "tracking_number": tracking_number,
+        "shipping_carrier_code": carrier_code,
     }
 
-    updated = await asyncio.to_thread(
-        lambda: _run_supabase(
-            lambda: supabase.table(ORDERS_TABLE)
-            .update(updates)
-            .eq("id", order_id)
-            .execute()
+    row_id = existing.get("id")
+    if row_id:
+        updated = await asyncio.to_thread(
+            lambda: _run_supabase(
+                lambda: supabase.table(ORDERS_TABLE).update(updates).eq("id", row_id).execute()
+            )
         )
-    )
+    else:
+        updated = await asyncio.to_thread(
+            lambda: _run_supabase(
+                lambda: supabase.table(ORDERS_TABLE).update(updates).eq("order_number", ebay_order_id).execute()
+            )
+        )
     if not updated.data:
         raise HTTPException(status_code=404, detail=f"Order {order_id} not found.")
     return {"order": updated.data[0]}

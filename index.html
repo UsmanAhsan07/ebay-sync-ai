@@ -1117,6 +1117,27 @@
       }
     }
 
+    async function syncOrders() {
+      hideError();
+      const btn = document.getElementById("simulate-order-btn");
+      const label = document.getElementById("simulate-order-label");
+      btn.disabled = true;
+      label.textContent = "Syncing...";
+      try {
+        const res = await fetch("/api/orders/sync", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to sync eBay orders.");
+        ebayOrders = data.orders || [];
+        renderOrders();
+        showToast(`Synced ${ebayOrders.length} live eBay order${ebayOrders.length === 1 ? "" : "s"}`);
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        btn.disabled = false;
+        label.textContent = "Sync eBay Orders";
+      }
+    }
+
     async function simulateOrder() {
       hideError();
       const btn = document.getElementById("simulate-order-btn");
@@ -1139,11 +1160,24 @@
 
     async function fulfillOrder(orderId) {
       hideError();
+      let fulfillmentOptions = null;
+      if (sessionStorage.getItem(AUTH_KEY) === "true") {
+        const trackingNumber = window.prompt("Enter the real Amazon/carrier tracking number:");
+        if (!trackingNumber || !trackingNumber.trim()) return;
+        const carrierCode = window.prompt("Enter carrier code (USPS, UPS, FEDEX, or AMAZON):", "AMAZON");
+        if (!carrierCode || !carrierCode.trim()) return;
+        fulfillmentOptions = {
+          tracking_number: trackingNumber.trim(),
+          carrier_code: carrierCode.trim().toUpperCase()
+        };
+      }
       busyOrders.add(String(orderId));
       renderOrders();
       try {
         const res = await fetch(`/orders/${encodeURIComponent(orderId)}/fulfill`, {
           method: "POST",
+          headers: fulfillmentOptions ? { "Content-Type": "application/json" } : undefined,
+          body: fulfillmentOptions ? JSON.stringify(fulfillmentOptions) : undefined,
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Failed to fulfill order.");
@@ -1430,6 +1464,11 @@
       document.getElementById("login-gate").classList.add("hidden");
       document.getElementById("demo-banner").classList.remove("hidden");
       document.getElementById("lock-workspace-btn").classList.add("hidden");
+      const orderBtn = document.getElementById("simulate-order-btn");
+      orderBtn.onclick = simulateOrder;
+      document.getElementById("simulate-order-label").textContent = "+ Simulate eBay Order";
+      document.getElementById("orders-empty").innerHTML =
+        'No eBay orders yet. Publish a product and click <span class="font-semibold text-slate-700">+ Simulate eBay Order</span> to test fulfillment.';
       createDemoSandbox();
       loadProducts();
       loadOrders();
@@ -1441,6 +1480,11 @@
       document.getElementById("login-gate").classList.add("hidden");
       document.getElementById("demo-banner").classList.add("hidden");
       document.getElementById("lock-workspace-btn").classList.remove("hidden");
+      const orderBtn = document.getElementById("simulate-order-btn");
+      orderBtn.onclick = syncOrders;
+      document.getElementById("simulate-order-label").textContent = "Sync eBay Orders";
+      document.getElementById("orders-empty").textContent =
+        "No live eBay orders yet — click Sync eBay Orders after a buyer purchases your listing";
       loadProducts();
       loadOrders();
       loadRepricerLogs();

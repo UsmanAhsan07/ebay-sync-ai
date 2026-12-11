@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import time
+from datetime import datetime, timezone
 from typing import Any, Optional
 from urllib.parse import quote, urlencode
 import xml.etree.ElementTree as ET
@@ -27,6 +28,7 @@ EBAY_TOKEN_KEY = "ebay_oauth_tokens"
 EBAY_OAUTH_SCOPES = (
     "https://api.ebay.com/oauth/api_scope/sell.inventory",
     "https://api.ebay.com/oauth/api_scope/sell.account",
+    "https://api.ebay.com/oauth/api_scope/sell.fulfillment",
 )
 
 _token_cache: dict[str, Any] = {}
@@ -216,6 +218,70 @@ async def get_valid_ebay_token(supabase: Optional[Any] = None) -> str:
         return fallback_token
 
     raise EbayApiError(400, "No valid eBay OAuth token or EBAY_USER_TOKEN configured.")
+
+
+async def fetch_ebay_orders(supabase: Optional[Any] = None) -> list[dict[str, Any]]:
+    """Fetch up to 20 buyer orders from eBay's Fulfillment REST API."""
+    user_token = await get_valid_ebay_token(supabase=supabase)
+    _, api_base, _ = get_ebay_config()
+    headers = {
+        "Authorization": f"Bearer {user_token}",
+        "Content-Language": "en-US",
+        "Content-Type": "application/json",
+    }
+
+    async with httpx.AsyncClient(headers=headers, timeout=20.0) as client:
+        response = await client.get(
+            f"{api_base}/sell/fulfillment/v1/order",
+            params={"limit": 20},
+        )
+        _raise_if_error(response)
+
+    data = response.json()
+    return data.get("orders") or []
+
+
+async def upload_ebay_tracking(
+    order_id: str,
+    line_item_id: str,
+    quantity: int,
+    tracking_number: str,
+    shipping_carrier_code: str,
+    supabase: Optional[Any] = None,
+) -> dict[str, Any]:
+    """Upload a shipping fulfillment and tracking number to eBay."""
+    user_token = await get_valid_ebay_token(supabase=supabase)
+    _, api_base, _ = get_ebay_config()
+    headers = {
+        "Authorization": f"Bearer {user_token}",
+        "Content-Language": "en-US",
+        "Content-Type": "application/json",
+    }
+    payload = {
+        "lineItems": [
+            {
+                "lineItemId": line_item_id,
+                "quantity": max(1, int(quantity)),
+            }
+        ],
+        "shippedDate": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "shippingCarrierCode": shipping_carrier_code,
+        "trackingNumber": tracking_number,
+    }
+
+    async with httpx.AsyncClient(headers=headers, timeout=20.0) as client:
+        response = await client.post(
+            f"{api_base}/sell/fulfillment/v1/order/{quote(order_id, safe='')}/shipping_fulfillment",
+            json=payload,
+        )
+        _raise_if_error(response)
+
+    if response.content:
+        try:
+            return response.json()
+        except ValueError:
+            return {}
+    return {}
 
 
 def _extract_error_detail(response: httpx.Response) -> Any:
