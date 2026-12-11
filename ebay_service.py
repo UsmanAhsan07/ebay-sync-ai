@@ -162,15 +162,22 @@ async def exchange_ebay_code(code: str, supabase: Optional[Any] = None) -> dict[
     }
     async with httpx.AsyncClient(headers=headers, timeout=20.0) as client:
         res = await client.post(f"{api_base}/identity/v1/oauth2/token", data=form)
-    _raise_if_error(res)
+    if not res.is_success:
+        raise EbayApiError(400, _extract_error_detail(res))
+    try:
+        data = res.json()
+    except ValueError:
+        raise EbayApiError(400, {"error": "Invalid JSON response from eBay"})
+    if not isinstance(data, dict) or not str(data.get("refresh_token") or "").strip():
+        raise EbayApiError(400, data)
+    if not str(data.get("access_token") or "").strip():
+        raise EbayApiError(400, data)
 
-    data = res.json()
     tokens = {
         "access_token": data["access_token"],
-        "refresh_token": data.get("refresh_token", ""),
+        "refresh_token": str(data["refresh_token"]).strip(),
         "expires_at": time.time() + int(data.get("expires_in", 7200)),
         "scope": " ".join(EBAY_OAUTH_SCOPES),
-        "scopes": " ".join(EBAY_OAUTH_SCOPES),
     }
     await _save_stored_tokens(tokens, supabase=supabase)
     return tokens
@@ -180,14 +187,7 @@ async def _refresh_access_token(refresh_token: str, supabase: Optional[Any] = No
     """Refresh eBay access_token using refresh_token and persist updated token."""
     client_id, client_secret, _ = _get_oauth_credentials(require_runame=False)
     _, api_base, _ = get_ebay_config()
-    stored = await _read_stored_tokens(supabase=supabase)
-    scope = str(
-        stored.get("scope")
-        or stored.get("scopes")
-        or os.getenv("EBAY_OAUTH_SCOPES", "").strip()
-        or os.getenv("EBAY_REFRESH_SCOPE", "").strip()
-        or "https://ebay.com https://ebay.com"
-    ).strip()
+    scope = "https://ebay.com https://ebay.com"
     headers = {
         "Authorization": _basic_auth_header(client_id, client_secret),
         "Content-Type": "application/x-www-form-urlencoded",
@@ -207,7 +207,6 @@ async def _refresh_access_token(refresh_token: str, supabase: Optional[Any] = No
         "refresh_token": data.get("refresh_token") or refresh_token,
         "expires_at": time.time() + int(data.get("expires_in", 7200)),
         "scope": scope,
-        "scopes": scope,
     }
     await _save_stored_tokens(tokens, supabase=supabase)
     return tokens["access_token"]
@@ -523,6 +522,8 @@ async def _resolve_leaf_category_id(
     url = f"{api_base}/commerce/taxonomy/v1/category_tree/0/get_category_suggestions?q={query}"
     try:
         res = await client.get(url)
+        if res.status_code == 401:
+            _raise_if_error(res)
         if res.is_success:
             suggestions = res.json().get("categorySuggestions") or []
             if suggestions:
@@ -544,6 +545,8 @@ async def _fetch_category_aspects(
     url = f"{api_base}/commerce/taxonomy/v1/category_tree/0/get_item_aspects_for_category"
     try:
         res = await client.get(url, params={"category_id": category_id})
+        if res.status_code == 401:
+            _raise_if_error(res)
         if res.is_success:
             for aspect in res.json().get("aspects") or []:
                 constraint = aspect.get("aspectConstraint") or {}

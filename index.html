@@ -985,9 +985,7 @@
         });
         const data = await res.json();
         if (!res.ok) {
-          const errMsg = typeof data.detail === "string"
-            ? data.detail
-            : JSON.stringify(data.detail || data);
+          const errMsg = formatError(data.detail || data);
           throw new Error(`HTTP ${res.status}: ${errMsg}`);
         }
 

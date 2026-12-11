@@ -10,12 +10,13 @@ import os
 from pathlib import Path
 import random
 from typing import Any, Optional
+from html import escape
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from supabase import Client, create_client
 
@@ -784,15 +785,44 @@ async def ebay_callback(
     code: Optional[str] = None,
     error: Optional[str] = None,
     error_description: Optional[str] = None,
-) -> RedirectResponse:
+) -> RedirectResponse | HTMLResponse | JSONResponse:
     if error:
-        raise HTTPException(status_code=400, detail=error_description or error)
+        error_payload = {"error": error, "error_description": error_description} if error_description else {"error": error}
+        return JSONResponse(status_code=400, content=error_payload)
     if not code:
-        raise HTTPException(status_code=400, detail="Missing authorization code.")
+        return JSONResponse(status_code=400, content={"error": "Missing authorization code."})
 
     try:
-        await exchange_ebay_code(code, supabase=_get_supabase())
+        tokens = await exchange_ebay_code(code, supabase=_get_supabase())
     except EbayApiError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+        if isinstance(exc.detail, (dict, list)):
+            return JSONResponse(status_code=400, content=exc.detail)
+        return JSONResponse(status_code=400, content={"error": str(exc.detail)})
 
-    return RedirectResponse(url="/?ebay_connected=1", status_code=302)
+    refresh_token = escape(str(tokens["refresh_token"]))
+    html = f"""<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>eBay Connected</title>
+    <style>
+      body {{ font-family: system-ui, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 2rem; }}
+      main {{ max-width: 760px; margin: 4rem auto; background: white; border: 1px solid #e2e8f0; border-radius: 16px; padding: 2rem; }}
+      code {{ display: block; overflow-wrap: anywhere; background: #f1f5f9; border-radius: 8px; padding: 1rem; margin: 1rem 0; }}
+      button, a {{ display: inline-block; border: 0; border-radius: 8px; padding: 0.75rem 1rem; margin-right: 0.5rem; font-weight: 700; text-decoration: none; }}
+      button {{ background: #4f46e5; color: white; cursor: pointer; }}
+      a {{ background: #e2e8f0; color: #0f172a; }}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>eBay account connected</h1>
+      <p>Save this refresh token as <strong>EBAY_REFRESH_TOKEN</strong> in Vercel as a permanent fallback.</p>
+      <code id="refresh-token">{refresh_token}</code>
+      <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('refresh-token').textContent);this.textContent='Copied!'">Copy refresh token</button>
+      <a href="/?ebay_connected=1">Continue to Dashboard</a>
+    </main>
+  </body>
+</html>"""
+    return HTMLResponse(content=html, status_code=200)
