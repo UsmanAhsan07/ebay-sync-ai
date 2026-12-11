@@ -15,7 +15,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from supabase import Client, create_client
 
@@ -26,7 +26,13 @@ from amazon_service import (
     extract_asin,
     fetch_amazon_product,
 )
-from ebay_service import EbayApiError, publish_product_to_ebay
+from ebay_service import (
+    EbayApiError,
+    build_ebay_authorize_url,
+    exchange_ebay_code,
+    publish_product_to_ebay,
+    sync_ebay_listing_price_and_stock,
+)
 
 load_dotenv()
 
@@ -153,6 +159,12 @@ async def _sync_product_row(
         or round(old_ebay, 2) != round(pricing.ebay_price, 2)
         or old_stock != product.in_stock
     )
+
+    if changed and saved.get("is_published") and saved.get("ebay_offer_id"):
+        try:
+            await sync_ebay_listing_price_and_stock(saved, supabase=supabase)
+        except Exception as exc:
+            logger.warning("eBay offer sync failed for %s: %s", asin, exc)
 
     if log_audit:
         log_record = {
@@ -423,7 +435,7 @@ async def publish_product(asin: str) -> dict[str, Any]:
 
     row = existing.data[0]
     try:
-        ebay_result = await publish_product_to_ebay(row)
+        ebay_result = await publish_product_to_ebay(row, supabase=supabase)
     except EbayApiError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
@@ -555,3 +567,31 @@ async def verify_login(payload: LoginRequest) -> dict[str, Any]:
     if payload.password.strip() != expected:
         raise HTTPException(status_code=401, detail="Invalid password.")
     return {"authenticated": True}
+
+
+@app.get("/api/ebay/connect")
+async def ebay_connect() -> RedirectResponse:
+    try:
+        auth_url = build_ebay_authorize_url()
+    except EbayApiError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return RedirectResponse(url=auth_url, status_code=302)
+
+
+@app.get("/api/ebay/callback")
+async def ebay_callback(
+    code: Optional[str] = None,
+    error: Optional[str] = None,
+    error_description: Optional[str] = None,
+) -> RedirectResponse:
+    if error:
+        raise HTTPException(status_code=400, detail=error_description or error)
+    if not code:
+        raise HTTPException(status_code=400, detail="Missing authorization code.")
+
+    try:
+        await exchange_ebay_code(code, supabase=_get_supabase())
+    except EbayApiError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    return RedirectResponse(url="/?ebay_connected=1", status_code=302)
