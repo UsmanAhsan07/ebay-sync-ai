@@ -780,12 +780,12 @@ async def ebay_connect() -> RedirectResponse:
     return RedirectResponse(url=auth_url, status_code=302)
 
 
-@app.get("/api/ebay/callback")
+@app.get("/api/ebay/callback", response_model=None)
 async def ebay_callback(
     code: Optional[str] = None,
     error: Optional[str] = None,
     error_description: Optional[str] = None,
-) -> RedirectResponse | HTMLResponse | JSONResponse:
+) -> Any:
     if error:
         error_payload = {"error": error, "error_description": error_description} if error_description else {"error": error}
         return JSONResponse(status_code=400, content=error_payload)

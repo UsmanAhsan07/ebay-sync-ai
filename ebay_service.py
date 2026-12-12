@@ -187,7 +187,7 @@ async def _refresh_access_token(refresh_token: str, supabase: Optional[Any] = No
     """Refresh eBay access_token using refresh_token and persist updated token."""
     client_id, client_secret, _ = _get_oauth_credentials(require_runame=False)
     _, api_base, _ = get_ebay_config()
-    scope = "https://ebay.com https://ebay.com"
+    scope = " ".join(EBAY_OAUTH_SCOPES)
     headers = {
         "Authorization": _basic_auth_header(client_id, client_secret),
         "Content-Type": "application/x-www-form-urlencoded",
